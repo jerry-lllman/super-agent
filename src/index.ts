@@ -15,42 +15,32 @@ import {
   sessionContext,
   toolGuide,
 } from "./context/prompt-builder";
-import { estimateTokens, microcompact, summarize } from "./context/compressor";
+import { TokenTracker, applyDefense } from "./context/defense";
 
 const llm = createDeepSeek({
   baseURL: process.env.SUPER_AI_API_BASE_URL,
   apiKey: process.env.SUPER_AI_API_KEY,
 });
 
-const model = llm("deepseek-v4-flash");
+const model = llm("deepseek-v4.1-flash");
 
 const registry = new ToolRegistry();
 registry.register(...allTools);
 
 const toolSearchTool: ToolDefinition = {
   name: "tool_search",
-  description:
-    "获取延迟工具的完整定义。传入工具名（从系统提示的延迟工具列表中选取），返回该工具的完整参数 Schema",
+  description: "获取延迟工具的完整定义",
   parameters: {
     type: "object",
-    properties: {
-      query: {
-        type: "string",
-        description:
-          '工具名，如 "mcp__github__list_issues"。支持逗号分隔多个工具名',
-      },
-    },
+    properties: { query: { type: "string" } },
     required: ["query"],
     additionalProperties: false,
   },
   isConcurrencySafe: true,
   isReadOnly: true,
-  // 按名称从注册表中查找延迟加载工具，并把完整定义暴露给模型。
   execute: async ({ query }: { query: string }) => {
     const results = registry.searchTools(query);
-    if (results.length === 0) {
-      return `没有找到匹配 "${query}" 的工具`;
-    }
+    if (results.length === 0) return `没有找到工具: ${query}`;
     return results.map((t) => ({
       name: t.name,
       description: t.description,
@@ -58,7 +48,6 @@ const toolSearchTool: ToolDefinition = {
     }));
   },
 };
-
 registry.register(toolSearchTool);
 
 // 根据环境和配置连接真实 GitHub MCP；失败或缺少凭据时跳过 MCP 注册。
@@ -148,14 +137,21 @@ async function main() {
   const isContinue = process.argv.includes("--continue");
   const sessionId = "default";
   const store = new SessionStore("default");
-
   let messages: ModelMessage[] = [];
+
   if (isContinue && store.exists()) {
     messages = store.load();
     console.log(`[Session] 恢复会话，${messages.length} 条历史消息`);
   } else {
     console.log(`[Session] 新会话`);
   }
+
+  const tracker = new TokenTracker();
+  // 每条消息的产生时间（下标 -> 毫秒时间戳），供 TTL 修剪使用
+  const timestamps = new Map<number, number>();
+  // 恢复的历史没有真实时间，按当前时间计，避免被误清除
+  messages.forEach((_, i) => timestamps.set(i, Date.now()));
+  tracker.addMessages(messages);
 
   // 根据 KV Cache 的工作原理——prompt 进行排列
   const builder = new PromptBuilder()
@@ -187,50 +183,34 @@ async function main() {
 
       const userMessage: ModelMessage = { role: "user", content: trimmed };
       messages.push(userMessage);
+      tracker.addMessage(userMessage);
+      timestamps.set(messages.length - 1, Date.now());
       store.append(userMessage);
+
+      // 每次调用模型前执行三层防线：截断超长结果、总量预算、TTL 修剪
+      const def = applyDefense(messages, timestamps);
+      tracker.replaceMessages(messages, def.messages);
+      messages = def.messages;
+      if (def.truncated + def.compacted + def.softPruned + def.hardPruned > 0) {
+        console.log(
+          `[防线] 截断 ${def.truncated}, 预算清理 ${def.compacted}, 软修剪 ${def.softPruned}, 硬清除 ${def.hardPruned}`,
+        );
+      }
 
       const beforeLength = messages.length;
 
-      await agentLoop(model, registry, messages, systemPrompt);
+      await agentLoop(model, registry, messages, systemPrompt, tracker);
 
-      // 记录本轮对话新增的消息，避免重复落盘。(agent loop 往 messages 里 push assistant/tool 消息)
+      // 记录本轮新增消息的时间并落盘
       const newMessages = messages.slice(beforeLength);
+      const now = Date.now();
+      for (let i = beforeLength; i < messages.length; i++)
+        timestamps.set(i, now);
       store.appendAll(newMessages);
 
-      // 在下一轮消息开始之前检查是否需要进行压缩
-      const currentTokens = estimateTokens(messages);
+      const status = tracker.status;
+      console.log(`  [Token] ~${status.tokens} tokens (${status.percent}%)`);
 
-      if (currentTokens > 3000) {
-        let summary = "";
-        console.log(
-          `\n[压缩前] ${messages.length} 条消息，约 ${currentTokens} tokens`,
-        );
-
-        // Layer 1: Microcompact
-        const mc = microcompact(messages);
-        const afterMCTokens = estimateTokens(messages);
-        console.log(
-          `[Layer 1: Microcompact] 清理了 ${mc.cleared} 个工具结果，约 ${afterMCTokens} tokens`,
-        );
-
-        // Layer 2: LLM Summarization
-        const compResult = await summarize(model, messages, summary);
-        messages = compResult.messages;
-        summary = compResult.summary;
-        const afterSummarizationTokens = estimateTokens(messages);
-        if (compResult.compressedCount > 0) {
-          console.log(
-            `[Layer 2: Summarization] 压缩了 ${compResult.compressedCount} 条消息，约 ${afterSummarizationTokens} tokens`,
-          );
-          console.log(`   [压缩摘要]: ${summary}`);
-        } else {
-          console.log(`[Layer 2: Summarization] 没有可压缩的消息`);
-        }
-
-        console.log(
-          `[压缩后] ${messages.length} 条消息，约 ${afterSummarizationTokens} tokens (节省 ${currentTokens - afterSummarizationTokens} tokens)\n`,
-        );
-      }
       ask();
     });
   }

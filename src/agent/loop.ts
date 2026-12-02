@@ -1,5 +1,6 @@
 import { streamText, type ModelMessage } from "ai";
 import { ToolRegistry } from "../tools/registry";
+import type { TokenTracker } from "../context/defense";
 import {
   detect,
   recordCall,
@@ -18,6 +19,7 @@ export async function agentLoop(
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
+  tracker: TokenTracker,
 ) {
   let step = 0;
   let totalTokens = 0;
@@ -128,10 +130,14 @@ export async function agentLoop(
     }
 
     // 将模型本轮产生的 assistant/tool 消息回填历史，供下一步继续推理。
-    messages.push(...stepResponse!.messages);
-
     const inp = stepUsage?.inputTokens?.total ?? stepUsage?.inputTokens ?? 0;
     const out = stepUsage?.outputTokens?.total ?? stepUsage?.outputTokens ?? 0;
+    // 用 API 返回的精确 prompt token 数校准估算，再累加新消息
+    if (inp > 0) tracker.updateFromAPI(inp);
+
+    const responseMessages = stepResponse!.messages as ModelMessage[];
+    messages.push(...responseMessages);
+    tracker.addMessages(responseMessages);
     totalTokens += inp + out;
     if (totalTokens > TOKEN_BUDGET * 0.9) {
       console.log(
