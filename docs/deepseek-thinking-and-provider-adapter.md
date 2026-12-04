@@ -145,8 +145,6 @@ Executor LLM（关 thinking，快）→ agent loop 执行工具
 [结果]
 ```
 
-DeepSeek 官方也推荐：`deepseek-reasoner` 规划 + `deepseek-chat` 执行。
-
 ---
 
 ## 5. 多 provider 工具是怎么磨平这类差异的？

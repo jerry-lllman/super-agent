@@ -14,7 +14,7 @@ const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
 // 同一服务商连续失败几次后切换到下一个
 const FAILOVER_AFTER = 2;
-const TOKEN_BUDGET = 50000;
+// const TOKEN_BUDGET = 50000;
 
 // 执行一次完整的 Agent 推理循环：流式生成、处理工具调用、重试和预算控制。
 export async function agentLoop(
@@ -162,15 +162,15 @@ export async function agentLoop(
       console.log(`    [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)} `)
     }
 
-    if (totalTokens > TOKEN_BUDGET * 0.9) {
-      console.log(
-        `  [Token] ${totalTokens}/${TOKEN_BUDGET} (${Math.round((totalTokens / TOKEN_BUDGET) * 100)}%)`,
-      );
-    }
-    if (totalTokens > TOKEN_BUDGET) {
-      console.log("\n[Token 预算耗尽]");
-      break;
-    }
+    // if (totalTokens > TOKEN_BUDGET * 0.9) {
+    //   console.log(
+    //     `  [Token] ${totalTokens}/${TOKEN_BUDGET} (${Math.round((totalTokens / TOKEN_BUDGET) * 100)}%)`,
+    //   );
+    // }
+    // if (totalTokens > TOKEN_BUDGET) {
+    //   console.log("\n[Token 预算耗尽]");
+    //   break;
+    // }
 
     if (!hasToolCall) {
       if (fullText) console.log();
