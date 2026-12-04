@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { type ModelMessage } from "ai";
-import { createDeepSeek } from "@ai-sdk/deepseek";
+import { ModelRouter } from "./llm/router";
 
 import { createInterface } from "node:readline";
 import { ToolDefinition, ToolRegistry } from "./tools/registry";
@@ -17,21 +17,14 @@ import {
 } from "./context/prompt-builder";
 import { applyDefense, estimateMessageTokens } from "./context/defense";
 import { UsageTracker } from "./usage/tracker";
-import {
-  buildContextSnapshot,
-  renderContextView,
-  renderUsageView,
-} from "./context/view";
+import { buildContextSnapshot, renderContextView, renderUsageView } from "./context/view";
 
-const MODEL_ID = "deepseek-v4.1-flash";
 const CONTEXT_WINDOW = 200_000;
 
-const llm = createDeepSeek({
-  baseURL: process.env.SUPER_AI_API_BASE_URL,
-  apiKey: process.env.SUPER_AI_API_KEY,
-});
-
-const model = llm(MODEL_ID);
+// 服务商和模型按 providers.json 的顺序作为优先级，当前服务商挂了自动切下一个
+const router = ModelRouter.fromFile(
+  process.env.PROVIDERS_FILE ?? new URL("../providers.json", import.meta.url).pathname,
+);
 
 const registry = new ToolRegistry();
 registry.register(...allTools);
@@ -155,7 +148,7 @@ async function main() {
     console.log(`[Session] 新会话`);
   }
 
-  const tracker = new UsageTracker(".usage/today.jsonl");
+  const tracker = new UsageTracker('.usage/today.jsonl');
   // 每条消息的产生时间（下标 -> 毫秒时间戳），供 TTL 修剪使用
   const timestamps = new Map<number, number>();
   // 恢复的历史没有真实时间，按当前时间计，避免被误清除
@@ -175,24 +168,23 @@ async function main() {
     sessionId,
   };
 
+  console.log(`[模型] 当前使用 ${router.current.label} @ ${router.current.baseURL}`);
+
   const systemPrompt = builder.build(promptContext);
   builder.debug(promptContext); // 显示每个 prompt pipe 的状态和长度，便于调试。
 
   // 当前上下文占用快照，供 /context 使用
   const buildSnapshot = () =>
     buildContextSnapshot({
-      modelName: "DeepSeek V4.1 Flash",
-      modelId: MODEL_ID,
+      modelName: router.current.label,
+      modelId: router.current.modelId,
       windowTokens: CONTEXT_WINDOW,
       systemPromptChars: systemPrompt.length,
       toolDescriptionChars: registry
         .getActiveTools()
         .reduce(
           (a, t) =>
-            a +
-            t.name.length +
-            (t.description?.length || 0) +
-            JSON.stringify(t.parameters || {}).length,
+            a + t.name.length + (t.description?.length || 0) + JSON.stringify(t.parameters || {}).length,
           0,
         ),
       memoryChars: 0,
@@ -222,6 +214,15 @@ async function main() {
         return;
       }
 
+      if (trimmed === "/model") {
+        for (const r of router.list()) {
+          const state = r.coolingSeconds > 0 ? `冷却中 ${r.coolingSeconds}s` : "可用";
+          console.log(`  ${r.current ? "▶" : " "} ${r.label}  [${state}]`);
+        }
+        ask();
+        return;
+      }
+
       const userMessage: ModelMessage = { role: "user", content: trimmed };
       messages.push(userMessage);
       timestamps.set(messages.length - 1, Date.now());
@@ -237,8 +238,10 @@ async function main() {
       }
 
       const beforeLength = messages.length;
+      // 每轮先选优先级最高的可用服务商，冷却结束后会自动切回来
+      router.pick();
 
-      await agentLoop(model, registry, messages, systemPrompt, tracker);
+      await agentLoop(router, registry, messages, systemPrompt, tracker);
 
       // 记录本轮新增消息的时间并落盘
       const newMessages = messages.slice(beforeLength);
@@ -259,7 +262,8 @@ async function main() {
   console.log('\nSuper Agent v0.5 — MCP (type "exit" to quit)');
   console.log("试试：");
   console.log("  /usage    — 累计 token 用量、cache 命中率、节省金额");
-  console.log("  /context  — 查看上下文占用矩阵\n");
+  console.log("  /context  — 查看上下文占用矩阵");
+  console.log("  /model    — 查看服务商状态与当前使用的模型\n");
   console.log("  1. 找出项目里所有 TODO");
   console.log(
     "  2. 去 https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling 看下文档总结",

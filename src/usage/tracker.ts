@@ -34,6 +34,9 @@ export const PRICE_TABLE: Record<string, ModelPricing> = {
   'gemini-3-pro':         { input: 2.50,  output: 12.00, cacheWrite: 2.50,  cacheRead: 0.625 },
   'gemini-3-flash':       { input: 0.30,  output: 1.20,  cacheWrite: 0.30,  cacheRead: 0.075 },
   'deepseek-v4.1-flash':  { input: 0.27,  output: 1.10,  cacheWrite: 0.27,  cacheRead: 0.027 },
+  // 公司网关 / 官方的 DeepSeek 模型 id，价格同 deepseek-v4.1-flash
+  'deepseek-v4.1-flash-aliyun':         { input: 0.27, output: 1.10, cacheWrite: 0.27, cacheRead: 0.027 },
+  'deepseek-v4.1-flash-1017-volcengine': { input: 0.27, output: 1.10, cacheWrite: 0.27, cacheRead: 0.027 },
   'qwen3-6-plus':         { input: 0.40,  output: 1.20,  cacheWrite: 0.40,  cacheRead: 0.04 },
   'kimi-k2-6':            { input: 0.60,  output: 2.50,  cacheWrite: 0.60,  cacheRead: 0.15 },
   'doubao-2-0-pro':       { input: 0.30,  output: 0.90,  cacheWrite: 0.30,  cacheRead: 0.12 },

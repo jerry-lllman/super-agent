@@ -1,0 +1,38 @@
+{
+  "cooldownMs": 60000,
+  "providers": [
+    {
+      "name": "deepseek-official",
+      "displayName": "DeepSeek 官方",
+      "baseURL": "https://api.deepseek.com",
+      "apiKeyEnv": "SUPER_AI_API_KEY",
+      "models": [
+        "deepseek-v4.1-flash"
+      ]
+    },
+    {
+      "name": "brconnector",
+      "displayName": "公司网关 (默认)",
+      "baseURL": "http://127.0.0.1:30001/brconnector",
+      "models": [
+        "deepseek-v4.1-flash"
+      ]
+    },
+    {
+      "name": "brconnector-aliyun",
+      "displayName": "公司网关 (阿里云)",
+      "baseURL": "http://127.0.0.1:30001/brconnector",
+      "models": [
+        "deepseek-v4.1-flash-aliyun"
+      ]
+    },
+    {
+      "name": "brconnector-volcengine",
+      "displayName": "公司网关 (火山引擎)",
+      "baseURL": "http://127.0.0.1:30001/brconnector",
+      "models": [
+        "deepseek-v4.1-flash-1017-volcengine"
+      ]
+    }
+  ]
+}

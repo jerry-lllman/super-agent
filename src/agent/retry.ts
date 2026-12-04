@@ -11,6 +11,8 @@ export function isRetryable(error: unknown): boolean {
     // 放在后面要允许前面的两种情况能进行重试（主要是 408、429、529）
     if (status >= 400 && status < 500) return false;
   }
+  if (message.includes("ECONNREFUSED") || message.includes("ENOTFOUND")) return true;
+  if (message.includes("Cannot connect")) return true;
   if (message.includes("ECONNRESET") || message.includes("EPIPE")) return true;
   if (message.includes("ETIMEDOUT") || message.includes("timeout")) return true;
   if (message.includes("fetch failed") || message.includes("network"))
@@ -34,4 +36,12 @@ export function calculateDelay(
 // Promise 形式的延时工具，用于在重试前暂停当前异步流程。
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// 当前服务商不可用时，是否值得换一家：可重试的错误，加上鉴权失败 / 模型不存在这类“只对这家有效”的错误。
+export function shouldFailover(error: unknown): boolean {
+  if (isRetryable(error)) return true;
+  if (!(error instanceof Error)) return false;
+  const status = (error.message || "").match(/(\d{3})/)?.[1];
+  return status === "401" || status === "403" || status === "404";
 }

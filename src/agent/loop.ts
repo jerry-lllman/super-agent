@@ -6,16 +6,19 @@ import {
   recordResult,
   resetHistory,
 } from "./loop-detection.js";
-import { isRetryable, calculateDelay, sleep } from "./retry.js";
-import { normalizeUsage, type UsageTracker } from "../usage/tracker";
+import { isRetryable, shouldFailover, calculateDelay, sleep } from "./retry.js";
+import type { ModelRouter } from "../llm/router";
+import { normalizeUsage, UsageTracker } from "../usage/tracker";
 
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
+// 同一服务商连续失败几次后切换到下一个
+const FAILOVER_AFTER = 2;
 const TOKEN_BUDGET = 50000;
 
 // 执行一次完整的 Agent 推理循环：流式生成、处理工具调用、重试和预算控制。
 export async function agentLoop(
-  model: any,
+  router: ModelRouter,
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
@@ -27,7 +30,7 @@ export async function agentLoop(
 
   while (step < MAX_STEPS) {
     step++;
-    console.log(`\n--- Step ${step} ---`);
+    console.log(`\n--- Step ${step} [${router.current.label} @ ${router.current.baseURL}] ---`);
 
     let hasToolCall = false;
     let fullText = "";
@@ -40,13 +43,14 @@ export async function agentLoop(
       try {
         // 每次尝试都重新创建流，避免失败后的半截响应污染下一轮重试。
         const result = streamText({
-          model,
+          model: router.current.model,
           system,
           tools: registry.toAISDKFormat(),
           messages,
           maxRetries: 0,
           onError: ({ error }) => {
-            console.error("❌ [stream error]", error);
+            const msg = error instanceof Error ? error.message : String(error);
+            console.error(`❌ [stream error] ${msg}`);
           },
           // 关闭 DeepSeek v4 的 thinking 模式，避免多轮 + 工具调用时
           // 因 reasoning_content 校验失败而 400。对其它 provider 是无副作用的额外字段。
@@ -111,6 +115,21 @@ export async function agentLoop(
         stepUsage = await result.usage;
         break;
       } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        // 同一服务商失败次数够多，或者这类错误重试没用（如 401/404），就换一家
+        if (shouldFailover(error) && (attempt >= FAILOVER_AFTER || !isRetryable(error))) {
+          const from = router.current.label;
+          const next = router.failover();
+          if (next) {
+            console.log(`\n  [切换服务商] ${from} 不可用 (${reason.slice(0, 80)}) → ${next.label}`);
+            attempt = 0; // 新服务商重新计数
+            hasToolCall = false;
+            fullText = "";
+            shouldBreak = false;
+            lastToolCall = null;
+            continue;
+          }
+        }
         if (attempt > MAX_RETRIES || !isRetryable(error as Error)) throw error;
         const delay = calculateDelay(attempt);
         console.log(
@@ -129,26 +148,18 @@ export async function agentLoop(
       break;
     }
 
-    // 将模型本轮产生的 assistant/tool 消息回填历史，供下一步继续推理。
-    messages.push(...(stepResponse!.messages as ModelMessage[]));
 
-    // 把 usage 规范化成四类 token，交给 tracker 累加并计算费用
-    const norm = normalizeUsage(stepUsage);
-    const stepRecord = tracker?.record(model?.modelId ?? "unknown", norm);
-    totalTokens +=
-      norm.inputTokens + norm.outputTokens + norm.cacheReadTokens + norm.cacheWriteTokens;
+    const responseMessages = stepResponse!.messages as ModelMessage[];
+    messages.push(...responseMessages);
 
-    // 命中或写入缓存时打印一行，让 cache 效果立刻可见
+    const norm = normalizeUsage(stepUsage)
+    const stepRecord = tracker?.record(router.current.modelId, norm)
+    totalTokens += norm.inputTokens + norm.outputTokens + norm.cacheReadTokens + norm.cacheWriteTokens
+
     if (stepRecord && (norm.cacheReadTokens > 0 || norm.cacheWriteTokens > 0)) {
-      const tag =
-        norm.cacheReadTokens > 0
-          ? "\x1b[38;5;36m✓ cache hit\x1b[0m"
-          : "\x1b[38;5;220m✎ cache write\x1b[0m";
-      const detail =
-        norm.cacheReadTokens > 0
-          ? `read ${norm.cacheReadTokens}`
-          : `write ${norm.cacheWriteTokens}`;
-      console.log(`  [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)}`);
+      const tag = norm.cacheReadTokens > 0 ? `\x1b[38;5;36m✓ cache hit\x1b[0m` : `\x1b[38;5;220m✎ cache write\x1b[0m`;
+      const detail = norm.cacheReadTokens > 0 ? `read ${norm.cacheReadTokens}` : `write ${norm.cacheWriteTokens}`
+      console.log(`    [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)} `)
     }
 
     if (totalTokens > TOKEN_BUDGET * 0.9) {
