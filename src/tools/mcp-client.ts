@@ -1,3 +1,4 @@
+// 个人实现的 MCP Client，跟 mcp-client-official.ts 是一样的
 import { ChildProcess, spawn } from "node:child_process";
 import { createInterface, Interface } from "node:readline";
 
@@ -134,4 +135,3 @@ export class MCPClient implements IMCPClient {
     if (this.process) this.process.kill();
   }
 }
-

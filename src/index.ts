@@ -6,18 +6,22 @@ import { createInterface } from "node:readline";
 import { ToolDefinition, ToolRegistry } from "./tools/registry";
 import { allTools } from "./tools";
 import { agentLoop } from "./agent/loop";
-import { IMCPClient, MCPClient } from "./tools/mcp-client";
+import { connectGithubMCP } from "./tools/github-mcp";
 import { SessionStore } from "./session/store";
 import {
   coreRules,
   deferredTools,
   PromptBuilder,
+  PromptContext,
   sessionContext,
   toolGuide,
 } from "./context/prompt-builder";
 import { applyDefense, estimateMessageTokens } from "./context/defense";
 import { UsageTracker } from "./usage/tracker";
 import { buildContextSnapshot, renderContextView, renderUsageView } from "./context/view";
+import { createToolSearchTool } from "./tools/tool-search";
+import { CommandContext, createDispatcher } from "./commands";
+import { contextCommands } from "./commands/context";
 
 const CONTEXT_WINDOW = 200_000;
 
@@ -28,85 +32,15 @@ const router = ModelRouter.fromFile(
 
 const registry = new ToolRegistry();
 registry.register(...allTools);
+registry.register(createToolSearchTool(registry));
 
-const toolSearchTool: ToolDefinition = {
-  name: "tool_search",
-  description: "获取延迟工具的完整定义",
-  parameters: {
-    type: "object",
-    properties: { query: { type: "string" } },
-    required: ["query"],
-    additionalProperties: false,
-  },
-  isConcurrencySafe: true,
-  isReadOnly: true,
-  execute: async ({ query }: { query: string }) => {
-    const results = registry.searchTools(query);
-    if (results.length === 0) return `没有找到工具: ${query}`;
-    return results.map((t) => ({
-      name: t.name,
-      description: t.description,
-      parameters: t.parameters,
-    }));
-  },
-};
-registry.register(toolSearchTool);
-
-// 根据环境和配置连接真实 GitHub MCP；失败或缺少凭据时跳过 MCP 注册。
-async function connectMCP() {
-  const githubToken = process.env.GITHUB_PERSONAL_ACCESS_TOKEN;
-
-  let canSpawn = true;
-  try {
-    const { execSync } = await import("node:child_process");
-    execSync("echo test", { stdio: "ignore" });
-  } catch {
-    canSpawn = false;
-  }
-
-  if (githubToken && canSpawn) {
-    const useOfficialSDK = process.env.MCP_IMPL === "official";
-    const implLabel = useOfficialSDK ? "官方 SDK" : "自定义实现";
-    console.log(`\n正在连接 Github MCP 服务器 (${implLabel})...`);
-
-    try {
-      let client: IMCPClient;
-      if (useOfficialSDK) {
-        const { MCPOfficialClient } =
-          await import("./tools/mcp-client-official");
-        client = new MCPOfficialClient(
-          "npx",
-          ["-y", "@modelcontextprotocol/server-github"],
-          { GITHUB_PERSONAL_ACCESS_TOKEN: githubToken },
-        );
-      } else {
-        client = new MCPClient(
-          "npx",
-          ["-y", "@modelcontextprotocol/server-github"],
-          { GITHUB_PERSONAL_ACCESS_TOKEN: githubToken },
-        );
-      }
-
-      const tools = await registry.registerMCPServer("github", client);
-      console.log(`   已注册 ${tools.length} 个 MCP 工具`);
-      return;
-    } catch (error) {
-      console.log(
-        `   Github MCP连接失败：${error instanceof Error ? error.message : error}`,
-      );
-    }
-  }
-
-  if (!githubToken) {
-    console.log(
-      "\n未配置 GITHUB_PERSONAL_ACCESS_TOKEN，跳过 Github MCP 服务器连接",
-    );
-  }
-}
+const dispath = createDispatcher([
+  ...contextCommands
+])
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
 async function main() {
-  await connectMCP();
+  await connectGithubMCP(registry);
 
   console.log(`已注册 ${registry.getAll().length} 个工具：`);
   for (const tool of registry.getAll()) {
@@ -192,6 +126,15 @@ async function main() {
       messages,
     });
 
+  function makePromptCtx(): PromptContext {
+    return {
+      toolCount: registry.getActiveTools().length,
+      deferredToolSummary: registry.getDeferredToolSummary(),
+      sessionMessageCount: messages.length,
+      sessionId: 'default'
+    }
+  }
+
   // 递归读取用户输入；每轮把新消息交给 agentLoop 处理后继续等待下一句。
   function ask() {
     rl.question("\nYou: ", async (input) => {
@@ -203,16 +146,20 @@ async function main() {
         return;
       }
 
-      if (trimmed === "/usage") {
-        console.log(renderUsageView(tracker));
-        ask();
-        return;
+      const ctx: CommandContext = {
+        messages,
+        timestamps,
+        registry,
+        builder,
+        tracker,
+        router,
+        ask,
+        makePromptCtx,
+        // sessionStore,
+        // memoryStore
       }
-      if (trimmed === "/context") {
-        console.log(renderContextView(buildSnapshot()));
-        ask();
-        return;
-      }
+
+      const handled = dispath(trimmed, ctx)
 
       if (trimmed === "/model") {
         for (const r of router.list()) {
