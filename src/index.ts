@@ -15,14 +15,23 @@ import {
   sessionContext,
   toolGuide,
 } from "./context/prompt-builder";
-import { TokenTracker, applyDefense } from "./context/defense";
+import { applyDefense, estimateMessageTokens } from "./context/defense";
+import { UsageTracker } from "./usage/tracker";
+import {
+  buildContextSnapshot,
+  renderContextView,
+  renderUsageView,
+} from "./context/view";
+
+const MODEL_ID = "deepseek-v4.1-flash";
+const CONTEXT_WINDOW = 200_000;
 
 const llm = createDeepSeek({
   baseURL: process.env.SUPER_AI_API_BASE_URL,
   apiKey: process.env.SUPER_AI_API_KEY,
 });
 
-const model = llm("deepseek-v4.1-flash");
+const model = llm(MODEL_ID);
 
 const registry = new ToolRegistry();
 registry.register(...allTools);
@@ -146,12 +155,11 @@ async function main() {
     console.log(`[Session] 新会话`);
   }
 
-  const tracker = new TokenTracker();
+  const tracker = new UsageTracker(".usage/today.jsonl");
   // 每条消息的产生时间（下标 -> 毫秒时间戳），供 TTL 修剪使用
   const timestamps = new Map<number, number>();
   // 恢复的历史没有真实时间，按当前时间计，避免被误清除
   messages.forEach((_, i) => timestamps.set(i, Date.now()));
-  tracker.addMessages(messages);
 
   // 根据 KV Cache 的工作原理——prompt 进行排列
   const builder = new PromptBuilder()
@@ -170,6 +178,28 @@ async function main() {
   const systemPrompt = builder.build(promptContext);
   builder.debug(promptContext); // 显示每个 prompt pipe 的状态和长度，便于调试。
 
+  // 当前上下文占用快照，供 /context 使用
+  const buildSnapshot = () =>
+    buildContextSnapshot({
+      modelName: "DeepSeek V4.1 Flash",
+      modelId: MODEL_ID,
+      windowTokens: CONTEXT_WINDOW,
+      systemPromptChars: systemPrompt.length,
+      toolDescriptionChars: registry
+        .getActiveTools()
+        .reduce(
+          (a, t) =>
+            a +
+            t.name.length +
+            (t.description?.length || 0) +
+            JSON.stringify(t.parameters || {}).length,
+          0,
+        ),
+      memoryChars: 0,
+      skillsChars: 0,
+      messages,
+    });
+
   // 递归读取用户输入；每轮把新消息交给 agentLoop 处理后继续等待下一句。
   function ask() {
     rl.question("\nYou: ", async (input) => {
@@ -181,15 +211,24 @@ async function main() {
         return;
       }
 
+      if (trimmed === "/usage") {
+        console.log(renderUsageView(tracker));
+        ask();
+        return;
+      }
+      if (trimmed === "/context") {
+        console.log(renderContextView(buildSnapshot()));
+        ask();
+        return;
+      }
+
       const userMessage: ModelMessage = { role: "user", content: trimmed };
       messages.push(userMessage);
-      tracker.addMessage(userMessage);
       timestamps.set(messages.length - 1, Date.now());
       store.append(userMessage);
 
       // 每次调用模型前执行三层防线：截断超长结果、总量预算、TTL 修剪
       const def = applyDefense(messages, timestamps);
-      tracker.replaceMessages(messages, def.messages);
       messages = def.messages;
       if (def.truncated + def.compacted + def.softPruned + def.hardPruned > 0) {
         console.log(
@@ -208,8 +247,10 @@ async function main() {
         timestamps.set(i, now);
       store.appendAll(newMessages);
 
-      const status = tracker.status;
-      console.log(`  [Token] ~${status.tokens} tokens (${status.percent}%)`);
+      const tokens = estimateMessageTokens(messages);
+      console.log(
+        `  [Token] ~${tokens} tokens (${Math.round((tokens / CONTEXT_WINDOW) * 100)}%)`,
+      );
 
       ask();
     });
@@ -217,6 +258,8 @@ async function main() {
 
   console.log('\nSuper Agent v0.5 — MCP (type "exit" to quit)');
   console.log("试试：");
+  console.log("  /usage    — 累计 token 用量、cache 命中率、节省金额");
+  console.log("  /context  — 查看上下文占用矩阵\n");
   console.log("  1. 找出项目里所有 TODO");
   console.log(
     "  2. 去 https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling 看下文档总结",

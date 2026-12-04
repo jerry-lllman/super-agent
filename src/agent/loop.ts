@@ -1,6 +1,5 @@
 import { streamText, type ModelMessage } from "ai";
 import { ToolRegistry } from "../tools/registry";
-import type { TokenTracker } from "../context/defense";
 import {
   detect,
   recordCall,
@@ -8,6 +7,7 @@ import {
   resetHistory,
 } from "./loop-detection.js";
 import { isRetryable, calculateDelay, sleep } from "./retry.js";
+import { normalizeUsage, type UsageTracker } from "../usage/tracker";
 
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
@@ -19,7 +19,7 @@ export async function agentLoop(
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
-  tracker: TokenTracker,
+  tracker?: UsageTracker,
 ) {
   let step = 0;
   let totalTokens = 0;
@@ -130,15 +130,27 @@ export async function agentLoop(
     }
 
     // 将模型本轮产生的 assistant/tool 消息回填历史，供下一步继续推理。
-    const inp = stepUsage?.inputTokens?.total ?? stepUsage?.inputTokens ?? 0;
-    const out = stepUsage?.outputTokens?.total ?? stepUsage?.outputTokens ?? 0;
-    // 用 API 返回的精确 prompt token 数校准估算，再累加新消息
-    if (inp > 0) tracker.updateFromAPI(inp);
+    messages.push(...(stepResponse!.messages as ModelMessage[]));
 
-    const responseMessages = stepResponse!.messages as ModelMessage[];
-    messages.push(...responseMessages);
-    tracker.addMessages(responseMessages);
-    totalTokens += inp + out;
+    // 把 usage 规范化成四类 token，交给 tracker 累加并计算费用
+    const norm = normalizeUsage(stepUsage);
+    const stepRecord = tracker?.record(model?.modelId ?? "unknown", norm);
+    totalTokens +=
+      norm.inputTokens + norm.outputTokens + norm.cacheReadTokens + norm.cacheWriteTokens;
+
+    // 命中或写入缓存时打印一行，让 cache 效果立刻可见
+    if (stepRecord && (norm.cacheReadTokens > 0 || norm.cacheWriteTokens > 0)) {
+      const tag =
+        norm.cacheReadTokens > 0
+          ? "\x1b[38;5;36m✓ cache hit\x1b[0m"
+          : "\x1b[38;5;220m✎ cache write\x1b[0m";
+      const detail =
+        norm.cacheReadTokens > 0
+          ? `read ${norm.cacheReadTokens}`
+          : `write ${norm.cacheWriteTokens}`;
+      console.log(`  [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)}`);
+    }
+
     if (totalTokens > TOKEN_BUDGET * 0.9) {
       console.log(
         `  [Token] ${totalTokens}/${TOKEN_BUDGET} (${Math.round((totalTokens / TOKEN_BUDGET) * 100)}%)`,
