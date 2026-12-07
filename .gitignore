@@ -14,3 +14,6 @@ yarn-error.log*
 /.sessions
 # 用量日志
 /.usage
+
+# 记忆系统运行时数据
+/.memory
