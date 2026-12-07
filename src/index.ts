@@ -24,6 +24,7 @@ import { CommandContext, createDispatcher } from "./commands";
 import { contextCommands } from "./commands/context";
 import { MemoryStore } from "./memory/store";
 import { createMemoryTool } from "./tools/memory-tools";
+import { memoryCommands } from "./commands/memory";
 
 const CONTEXT_WINDOW = 200_000;
 
@@ -42,7 +43,8 @@ memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
 const dispath = createDispatcher([
-  ...contextCommands
+  ...contextCommands,
+  ...memoryCommands,
 ])
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
