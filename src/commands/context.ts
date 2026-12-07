@@ -1,27 +1,40 @@
-import { CommandHander } from ".";
-import { buildContextSnapshot, renderContextView, renderUsageView } from "../context/view";
+import {
+  buildContextSnapshot,
+  renderContextView,
+  renderUsageView,
+} from "../context/view";
+import type { CommandHandler } from "./index";
 
-export const contextCommands: CommandHander[] = [
+export const contextCommands: CommandHandler[] = [
   (cmd, ctx) => {
-    if (cmd !== '/context' && cmd !== 'context') return false
-    const SYSTEM = ctx.builder.build(ctx.makePromptCtx())
-    const memoryChars = ctx.memoryStore?.buildPromptSection().length ?? 0;
+    if (cmd !== "/context" && cmd !== "context") return false;
+    const SYSTEM = ctx.builder.build(ctx.makePromptCtx());
     const snapshot = buildContextSnapshot({
       modelName: ctx.router.current.label,
       modelId: ctx.router.current.modelId,
       windowTokens: 1_000_000,
       systemPromptChars: SYSTEM.length,
-      toolDescriptionChars: ctx.registry.getActiveTools().reduce((a, t) => a + t.name.length + (t.description?.length || 0) + JSON.stringify(t.parameters || {}).length, 0),
+      toolDescriptionChars: ctx.registry
+        .getActiveTools()
+        .reduce(
+          (a, t) =>
+            a +
+            t.name.length +
+            (t.description?.length || 0) +
+            JSON.stringify(t.parameters || {}).length,
+          0,
+        ),
       memoryChars: 0,
       skillsChars: 0,
       messages: ctx.messages,
-    })
-    console.log(renderContextView(snapshot))
-    return true
+    });
+    console.log(renderContextView(snapshot));
+    return true;
   },
+
   (cmd, ctx) => {
-    if (cmd !== '/usage' && cmd !== 'usage') return false
-    console.log(renderUsageView(ctx.tracker))
-    return true
-  }
-]
+    if (cmd !== "/usage" && cmd !== "usage") return false;
+    console.log(renderUsageView(ctx.tracker));
+    return true;
+  },
+];

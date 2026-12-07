@@ -5,7 +5,6 @@ import { UsageTracker } from "../usage/tracker";
 import { SessionStore } from "../session/store";
 import { ModelRouter } from "../llm/router";
 
-
 export interface CommandContext {
   messages: ModelMessage[];
   timestamps: Map<number, number>;
@@ -19,14 +18,17 @@ export interface CommandContext {
   memoryStore?: any;
 }
 
-export type CommandHander = (cmd: string, ctx: CommandContext, ) => boolean | 'async'
+export type CommandHandler = (
+  cmd: string,
+  ctx: CommandContext,
+) => boolean | "async";
 
-export function createDispatcher(handlers: CommandHander[]): CommandHander {
+export function createDispatcher(handlers: CommandHandler[]): CommandHandler {
   return (cmd, ctx) => {
     for (const h of handlers) {
-      const result = h(cmd, ctx)
-      if (result) return result
+      const result = h(cmd, ctx);
+      if (result) return result;
     }
-    return false
-  }
+    return false;
+  };
 }
