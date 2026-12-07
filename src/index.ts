@@ -35,6 +35,7 @@ import { VectorStore } from "./rag/store";
 import { createRagTools } from "./tools/rag-tools";
 import { ragCommands } from "./commands/rag";
 import { chunkDocument } from "./rag/chunker";
+import { memoryContext, ragContext } from "./context/prompt-pipes";
 
 const MODEL_ID = "deepseek-v4.1-flash";
 
@@ -86,7 +87,8 @@ async function main() {
     .pipe("coreRules", coreRules())
     .pipe("toolGuide", toolGuide())
     .pipe("deferredTools", deferredTools())
-    .pipe("memoryContent", () => memoryStore.buildPromptSection())
+    .pipe("memoryContent", memoryContext(memoryStore))
+    .pipe("ragContext", ragContext(vectorStore))
     .pipe("sessionContext", sessionContext());
 
   const rl = createInterface({
