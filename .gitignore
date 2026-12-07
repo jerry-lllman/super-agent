@@ -17,3 +17,6 @@ yarn-error.log*
 
 # 记忆系统运行时数据
 /.memory
+
+# RAG 本地向量库
+/knowledge.db
