@@ -5,8 +5,8 @@ import {
   recordCall,
   recordResult,
   resetHistory,
-} from "./loop-detection.js";
-import { isRetryable, shouldFailover, calculateDelay, sleep } from "./retry.js";
+} from "./loop-detection";
+import { isRetryable, shouldFailover, calculateDelay, sleep } from "./retry";
 import type { ModelRouter } from "../llm/router";
 import { normalizeUsage, UsageTracker } from "../usage/tracker";
 
