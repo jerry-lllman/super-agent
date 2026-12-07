@@ -13,8 +13,8 @@
  * 启用方式：MCP_IMPL=official pnpm dev
  */
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio";
 
 interface MCPTool {
   name: string;
@@ -38,9 +38,7 @@ export class MCPOfficialClient {
       args[args.length - 1]?.replace(/^@.*\//, "") || "mcp-server";
 
     // 官方 SDK 的 Client：负责 JSON-RPC 协议握手和请求
-    this.client = new Client(
-      { name: "super-agent", version: "1.0.0" },
-    );
+    this.client = new Client({ name: "super-agent", version: "1.0.0" });
 
     // StdioClientTransport：管理子进程的 spawn 和 stdin/stdout 通信
     // 注意：SDK 使用 getDefaultEnvironment()（PATH, HOME, SHELL 等核心变量）
