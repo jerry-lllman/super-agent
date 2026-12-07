@@ -9,6 +9,7 @@ export const contextCommands: CommandHandler[] = [
   (cmd, ctx) => {
     if (cmd !== "/context" && cmd !== "context") return false;
     const SYSTEM = ctx.builder.build(ctx.makePromptCtx());
+    const memoryChars = ctx.memoryStore?.buildPromptSection().length ?? 0;
     const snapshot = buildContextSnapshot({
       modelName: ctx.router.current.label,
       modelId: ctx.router.current.modelId,
@@ -24,7 +25,7 @@ export const contextCommands: CommandHandler[] = [
             JSON.stringify(t.parameters || {}).length,
           0,
         ),
-      memoryChars: 0,
+      memoryChars,
       skillsChars: 0,
       messages: ctx.messages,
     });

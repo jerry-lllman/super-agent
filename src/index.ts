@@ -100,6 +100,7 @@ async function main() {
     .pipe("coreRules", coreRules())
     .pipe("toolGuide", toolGuide())
     .pipe("deferredTools", deferredTools())
+    .pipe("memoryContent", () => memoryStore.buildPromptSection())
     .pipe("sessionContext", sessionContext());
 
   const promptContext = {
@@ -163,7 +164,7 @@ async function main() {
         ask,
         makePromptCtx,
         // sessionStore,
-        // memoryStore
+        memoryStore,
       }
 
       const handled = dispath(trimmed, ctx)
