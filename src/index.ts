@@ -2,6 +2,7 @@ import "dotenv/config";
 import { type ModelMessage } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 
+import fs from "node:fs";
 import { createInterface } from "node:readline";
 import { ToolDefinition, ToolRegistry } from "./tools/registry";
 import { allTools } from "./tools";
@@ -29,8 +30,17 @@ import { contextCommands } from "./commands/context";
 import { MemoryStore } from "./memory/store";
 import { createMemoryTool } from "./tools/memory-tools";
 import { memoryCommands } from "./commands/memory";
+import { createDashScopeEmbedder, embed } from "./rag/embedder";
+import { VectorStore } from "./rag/store";
+import { createRagTools } from "./tools/rag-tools";
+import { ragCommands } from "./commands/rag";
+import { chunkDocument } from "./rag/chunker";
 
 const MODEL_ID = "deepseek-v4.1-flash";
+
+if (!process.env.DASHSCOPE_API_KEY) {
+  throw Error("DASHSCOPE_API_KEY 不存在");
+}
 
 const llm = createDeepSeek({
   baseURL: process.env.SUPER_AI_API_BASE_URL,
@@ -49,8 +59,17 @@ const memoryStore = new MemoryStore(".");
 memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
+// ── RAG ────────────────────────────────
+const vectorStore = new VectorStore();
+const embedFn = createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY);
+registry.register(...createRagTools(vectorStore, embedFn));
+
 // ── Commands ────────────────────────────────
-const dispath = createDispatcher([...contextCommands, ...memoryCommands]);
+const dispath = createDispatcher([
+  ...contextCommands,
+  ...memoryCommands,
+  ...ragCommands,
+]);
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
 async function main() {
@@ -96,17 +115,17 @@ async function main() {
       }
 
       const ctx: CommandContext = {
+        // modelName: "DeepSeek V4.1 Flash",
         messages,
         timestamps,
         registry,
         builder,
         tracker,
         sessionStore: store,
-        modelName: "DeepSeek V4.1 Flash",
-        modelId: MODEL_ID,
         makePromptCtx,
         ask,
         memoryStore,
+        vectorStore,
       };
 
       const handled = dispath(trimmed, ctx);
@@ -145,6 +164,26 @@ async function main() {
   console.log("");
   console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
   console.log("");
+  if (fs.existsSync("docs")) {
+    const files = fs.readdirSync("docs").filter((f) => f.endsWith(".md"));
+    if (files.length > 0) {
+      console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
+      for (const f of files) {
+        const path = `docs/${f}`;
+        const text = fs.readFileSync(path, "utf-8");
+        const chunks = chunkDocument(path, text);
+        const embeddings = await embed(
+          embedFn,
+          chunks.map((c) => c.text),
+        );
+        vectorStore.addBatch(
+          chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })),
+        );
+        console.log(`    ${f} → ${chunks.length} 个片段`);
+      }
+      console.log(`  知识库就绪，共 ${vectorStore.size()} 个片段\n`);
+    }
+  }
 
   ask();
 }

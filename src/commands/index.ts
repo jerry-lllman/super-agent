@@ -3,6 +3,8 @@ import { ToolRegistry } from "../tools/registry";
 import { PromptBuilder, PromptContext } from "../context/prompt-builder";
 import { UsageTracker } from "../usage/tracker";
 import { SessionStore } from "../session/store";
+import { MemoryStore } from "../memory/store";
+import { VectorStore } from "../rag/store";
 
 export interface CommandContext {
   messages: ModelMessage[];
@@ -11,11 +13,11 @@ export interface CommandContext {
   builder: PromptBuilder;
   tracker: UsageTracker;
   sessionStore: SessionStore;
-  modelName: string;
-  modelId: string;
   makePromptCtx: () => PromptContext;
   ask: () => void;
-  memoryStore?: any;
+  memoryStore?: MemoryStore;
+  vectorStore: VectorStore;
+  // [key: string]: any;
 }
 
 export type CommandHandler = (
