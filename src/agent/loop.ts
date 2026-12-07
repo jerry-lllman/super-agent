@@ -6,19 +6,16 @@ import {
   recordResult,
   resetHistory,
 } from "./loop-detection";
-import { isRetryable, shouldFailover, calculateDelay, sleep } from "./retry";
-import type { ModelRouter } from "../llm/router";
+import { isRetryable, calculateDelay, sleep } from "./retry";
 import { normalizeUsage, UsageTracker } from "../usage/tracker";
 
 const MAX_STEPS = 15;
 const MAX_RETRIES = 3;
-// 同一服务商连续失败几次后切换到下一个
-const FAILOVER_AFTER = 2;
 // const TOKEN_BUDGET = 50000;
 
 // 执行一次完整的 Agent 推理循环：流式生成、处理工具调用、重试和预算控制。
 export async function agentLoop(
-  router: ModelRouter,
+  model: any,
   registry: ToolRegistry,
   messages: ModelMessage[],
   system: string,
@@ -30,7 +27,7 @@ export async function agentLoop(
 
   while (step < MAX_STEPS) {
     step++;
-    console.log(`\n--- Step ${step} [${router.current.label} @ ${router.current.baseURL}] ---`);
+    console.log(`\n--- Step ${step} ---`);
 
     let hasToolCall = false;
     let fullText = "";
@@ -45,7 +42,7 @@ export async function agentLoop(
       try {
         // 每次尝试都重新创建流，避免失败后的半截响应污染下一轮重试。
         const result = streamText({
-          model: router.current.model,
+          model,
           system,
           tools: registry.toAISDKFormat(),
           messages,
@@ -119,21 +116,6 @@ export async function agentLoop(
         stepUsage = await result.usage;
         break;
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        // 同一服务商失败次数够多，或者这类错误重试没用（如 401/404），就换一家
-        if (shouldFailover(error) && (attempt >= FAILOVER_AFTER || !isRetryable(error))) {
-          const from = router.current.label;
-          const next = router.failover();
-          if (next) {
-            console.log(`\n  [切换服务商] ${from} 不可用 (${reason.slice(0, 80)}) → ${next.label}`);
-            attempt = 0; // 新服务商重新计数
-            hasToolCall = false;
-            fullText = "";
-            shouldBreak = false;
-            lastToolCall = null;
-            continue;
-          }
-        }
         if (attempt > MAX_RETRIES || !isRetryable(error as Error)) throw error;
         const delay = calculateDelay(attempt);
         console.log(
@@ -152,18 +134,29 @@ export async function agentLoop(
       break;
     }
 
-
     const responseMessages = stepResponse!.messages as ModelMessage[];
     messages.push(...responseMessages);
 
-    const norm = normalizeUsage(stepUsage)
-    const stepRecord = tracker?.record(router.current.modelId, norm)
-    totalTokens += norm.inputTokens + norm.outputTokens + norm.cacheReadTokens + norm.cacheWriteTokens
+    const norm = normalizeUsage(stepUsage);
+    const stepRecord = tracker?.record(model?.modelId ?? "unknown", norm);
+    totalTokens +=
+      norm.inputTokens +
+      norm.outputTokens +
+      norm.cacheReadTokens +
+      norm.cacheWriteTokens;
 
     if (stepRecord && (norm.cacheReadTokens > 0 || norm.cacheWriteTokens > 0)) {
-      const tag = norm.cacheReadTokens > 0 ? `\x1b[38;5;36m✓ cache hit\x1b[0m` : `\x1b[38;5;220m✎ cache write\x1b[0m`;
-      const detail = norm.cacheReadTokens > 0 ? `read ${norm.cacheReadTokens}` : `write ${norm.cacheWriteTokens}`
-      console.log(`    [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)} `)
+      const tag =
+        norm.cacheReadTokens > 0
+          ? `\x1b[38;5;36m✓ cache hit\x1b[0m`
+          : `\x1b[38;5;220m✎ cache write\x1b[0m`;
+      const detail =
+        norm.cacheReadTokens > 0
+          ? `read ${norm.cacheReadTokens}`
+          : `write ${norm.cacheWriteTokens}`;
+      console.log(
+        `    [${tag}] ${detail} tokens · 本步 $${stepRecord.cost.toFixed(5)} `,
+      );
     }
 
     // if (totalTokens > TOKEN_BUDGET * 0.9) {

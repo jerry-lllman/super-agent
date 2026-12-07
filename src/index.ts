@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { type ModelMessage } from "ai";
-import { ModelRouter } from "./llm/router";
+import { createDeepSeek } from "@ai-sdk/deepseek";
 
 import { createInterface } from "node:readline";
 import { ToolDefinition, ToolRegistry } from "./tools/registry";
@@ -28,10 +28,14 @@ import { memoryCommands } from "./commands/memory";
 
 const CONTEXT_WINDOW = 200_000;
 
-// 服务商和模型按 providers.json 的顺序作为优先级，当前服务商挂了自动切下一个
-const router = ModelRouter.fromFile(
-  process.env.PROVIDERS_FILE ?? new URL("../providers.json", import.meta.url).pathname,
-);
+const MODEL_ID = "deepseek-v4.1-flash";
+
+const llm = createDeepSeek({
+  baseURL: process.env.SUPER_AI_API_BASE_URL,
+  apiKey: process.env.SUPER_AI_API_KEY,
+});
+
+const model = llm(MODEL_ID);
 
 const registry = new ToolRegistry();
 registry.register(...allTools);
@@ -112,7 +116,7 @@ async function main() {
     sessionId,
   };
 
-  console.log(`[模型] 当前使用 ${router.current.label} @ ${router.current.baseURL}`);
+  console.log(`[模型] 当前使用 ${MODEL_ID}`);
 
   const systemPrompt = builder.build(promptContext);
   builder.debug(promptContext); // 显示每个 prompt pipe 的状态和长度，便于调试。
@@ -120,8 +124,8 @@ async function main() {
   // 当前上下文占用快照，供 /context 使用
   const buildSnapshot = () =>
     buildContextSnapshot({
-      modelName: router.current.label,
-      modelId: router.current.modelId,
+      modelName: "DeepSeek V4.1 Flash",
+      modelId: MODEL_ID,
       windowTokens: CONTEXT_WINDOW,
       systemPromptChars: systemPrompt.length,
       toolDescriptionChars: registry
@@ -162,23 +166,15 @@ async function main() {
         registry,
         builder,
         tracker,
-        router,
+        sessionStore: store,
+        modelName: "DeepSeek V4.1 Flash",
+        modelId: MODEL_ID,
         ask,
         makePromptCtx,
-        // sessionStore,
         memoryStore,
       }
 
       const handled = dispath(trimmed, ctx)
-
-      if (trimmed === "/model") {
-        for (const r of router.list()) {
-          const state = r.coolingSeconds > 0 ? `冷却中 ${r.coolingSeconds}s` : "可用";
-          console.log(`  ${r.current ? "▶" : " "} ${r.label}  [${state}]`);
-        }
-        ask();
-        return;
-      }
 
       const userMessage: ModelMessage = { role: "user", content: trimmed };
       messages.push(userMessage);
@@ -195,10 +191,7 @@ async function main() {
       }
 
       const beforeLength = messages.length;
-      // 每轮先选优先级最高的可用服务商，冷却结束后会自动切回来
-      router.pick();
-
-      await agentLoop(router, registry, messages, systemPrompt, tracker);
+      await agentLoop(model, registry, messages, systemPrompt, tracker);
 
       // 记录本轮新增消息的时间并落盘
       const newMessages = messages.slice(beforeLength);

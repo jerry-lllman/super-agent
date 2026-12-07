@@ -11,8 +11,8 @@ export const contextCommands: CommandHandler[] = [
     const SYSTEM = ctx.builder.build(ctx.makePromptCtx());
     const memoryChars = ctx.memoryStore?.buildPromptSection().length ?? 0;
     const snapshot = buildContextSnapshot({
-      modelName: ctx.router.current.label,
-      modelId: ctx.router.current.modelId,
+      modelName: "deepseek-v4.1-flash",
+      modelId: "deepseek-v4.1-flash",
       windowTokens: 1_000_000,
       systemPromptChars: SYSTEM.length,
       toolDescriptionChars: ctx.registry

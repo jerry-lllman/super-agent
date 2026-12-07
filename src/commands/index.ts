@@ -3,7 +3,6 @@ import { ToolRegistry } from "../tools/registry";
 import { PromptBuilder, PromptContext } from "../context/prompt-builder";
 import { UsageTracker } from "../usage/tracker";
 import { SessionStore } from "../session/store";
-import { ModelRouter } from "../llm/router";
 
 export interface CommandContext {
   messages: ModelMessage[];
@@ -11,8 +10,9 @@ export interface CommandContext {
   registry: ToolRegistry;
   builder: PromptBuilder;
   tracker: UsageTracker;
-  // sessionStore: SessionStore;
-  router: ModelRouter;
+  sessionStore: SessionStore;
+  modelName: string;
+  modelId: string;
   makePromptCtx: () => PromptContext;
   ask: () => void;
   memoryStore?: any;
