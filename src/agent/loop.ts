@@ -36,6 +36,8 @@ export async function agentLoop(
     let fullText = "";
     let shouldBreak = false;
     let lastToolCall: { name: string; input: unknown } | null = null;
+    // 跟踪终端光标是否已在行首，避免 text-delta 尾随换行与调用行的前置换行叠加成多条空行。
+    let atLineStart = true;
     let stepResponse: any;
     let stepUsage: any;
 
@@ -65,14 +67,15 @@ export async function agentLoop(
             case "text-delta":
               process.stdout.write(part.text);
               fullText += part.text;
+              atLineStart = part.text.endsWith("\n");
               break;
 
             case "tool-call": {
               hasToolCall = true;
               lastToolCall = { name: part.toolName, input: part.input };
-              console.log(
-                `\n[调用: ${part.toolName}(${JSON.stringify(part.input)})]`,
-              );
+              const callLine = `[调用: ${part.toolName}(${JSON.stringify(part.input)})]`;
+              console.log(atLineStart ? callLine : `\n${callLine}`);
+              atLineStart = false;
 
               // 在真正记录本次调用前先检测重复模式，便于提前打断工具死循环。
               const detection = detect(part.toolName, part.input);
@@ -98,7 +101,8 @@ export async function agentLoop(
                   : JSON.stringify(part.output);
               const preview =
                 output.length > 120 ? output.slice(0, 120) + "..." : output;
-              console.log(`  [结果: ${part.toolName}] ${preview}\n`);
+              console.log(`  [结果: ${part.toolName}] ${preview}`);
+              atLineStart = true;
               if (lastToolCall) {
                 recordResult(
                   lastToolCall.name,
@@ -173,7 +177,7 @@ export async function agentLoop(
     // }
 
     if (!hasToolCall) {
-      if (fullText) console.log();
+      if (fullText && !atLineStart) console.log();
       break;
     }
 
