@@ -22,6 +22,8 @@ import { buildContextSnapshot, renderContextView, renderUsageView } from "./cont
 import { createToolSearchTool } from "./tools/tool-search";
 import { CommandContext, createDispatcher } from "./commands";
 import { contextCommands } from "./commands/context";
+import { MemoryStore } from "./memory/store";
+import { createMemoryTool } from "./tools/memory-tools";
 
 const CONTEXT_WINDOW = 200_000;
 
@@ -33,6 +35,11 @@ const router = ModelRouter.fromFile(
 const registry = new ToolRegistry();
 registry.register(...allTools);
 registry.register(createToolSearchTool(registry));
+
+// ── Memory ────────────────────────────────
+const memoryStore = new MemoryStore(".");
+memoryStore.init();
+registry.register(createMemoryTool(memoryStore));
 
 const dispath = createDispatcher([
   ...contextCommands
