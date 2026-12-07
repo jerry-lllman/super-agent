@@ -19,11 +19,6 @@ import {
 } from "./context/prompt-builder";
 import { applyDefense, estimateMessageTokens } from "./context/defense";
 import { UsageTracker } from "./usage/tracker";
-import {
-  buildContextSnapshot,
-  renderContextView,
-  renderUsageView,
-} from "./context/view";
 import { createToolSearchTool } from "./tools/tool-search";
 import { CommandContext, createDispatcher } from "./commands";
 import { contextCommands } from "./commands/context";
@@ -31,11 +26,11 @@ import { MemoryStore } from "./memory/store";
 import { createMemoryTool } from "./tools/memory-tools";
 import { memoryCommands } from "./commands/memory";
 import { createDashScopeEmbedder, embed } from "./rag/embedder";
-import { VectorStore } from "./rag/store";
 import { createRagTools } from "./tools/rag-tools";
 import { ragCommands } from "./commands/rag";
 import { chunkDocument } from "./rag/chunker";
 import { memoryContext, ragContext } from "./context/prompt-pipes";
+import { SqliteVectorStore } from "./rag/sqlite-store";
 
 const MODEL_ID = "deepseek-v4.1-flash";
 
@@ -61,7 +56,7 @@ memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
 // ── RAG ────────────────────────────────
-const vectorStore = new VectorStore();
+const vectorStore = new SqliteVectorStore("knowledge.db");
 const embedFn = createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY);
 registry.register(...createRagTools(vectorStore, embedFn));
 
@@ -170,8 +165,13 @@ async function main() {
     const files = fs.readdirSync("docs").filter((f) => f.endsWith(".md"));
     if (files.length > 0) {
       console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
+      const imported = new Set(vectorStore.sources());
       for (const f of files) {
         const path = `docs/${f}`;
+        if (imported.has(path)) {
+          console.log(`    ${f} → 已导入，跳过`);
+          continue;
+        }
         const text = fs.readFileSync(path, "utf-8");
         const chunks = chunkDocument(path, text);
         const embeddings = await embed(

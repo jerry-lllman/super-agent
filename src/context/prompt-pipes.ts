@@ -1,11 +1,11 @@
 import { MemoryStore } from "../memory/store";
-import { VectorStore } from "../rag/store";
+import { SqliteVectorStore } from "../rag/sqlite-store";
 
 export function memoryContext(memoryStore: MemoryStore) {
   return () => memoryStore.buildPromptSection();
 }
 
-export function ragContext(vectorStore: VectorStore) {
+export function ragContext(vectorStore: SqliteVectorStore) {
   return () => {
     const size = vectorStore.size();
     if (size === 0) return null;

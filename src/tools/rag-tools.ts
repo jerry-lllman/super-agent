@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import { embed, EmbeddingFn } from "../rag/embedder";
-import { VectorStore } from "../rag/store";
+// import { VectorStore } from "../rag/store";
 import { ToolDefinition } from "./registry";
 import { chunkDocument } from "../rag/chunker";
-import { hybridSearch } from "../rag/search";
+import { SqliteVectorStore } from "../rag/sqlite-store";
+// import { hybridSearch } from "../rag/search";
 
 export function createRagTools(
-  vectorStore: VectorStore,
+  vectorStore: SqliteVectorStore,
   embedFn: EmbeddingFn,
 ): ToolDefinition[] {
   const ragIngestTool: ToolDefinition = {
@@ -56,8 +57,7 @@ export function createRagTools(
     execute: async ({ query, top_k }: { query: string; top_k?: number }) => {
       if (vectorStore.size() === 0)
         return "知识库为空，请先使用 rag_ingest 导入文档。";
-      const results = await hybridSearch(
-        vectorStore,
+      const results = await vectorStore.hybridSearch(
         embedFn,
         query,
         top_k || 5,

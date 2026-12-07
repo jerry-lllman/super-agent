@@ -40,7 +40,10 @@ export function createDashScopeEmbedder(apiKey: string): EmbeddingFn {
 
 const embedCache = new Map<string, number[]>();
 
-export async function embed(fn: EmbeddingFn, texts: string[]) {
+export async function embed(
+  fn: EmbeddingFn,
+  texts: string[],
+): Promise<number[][]> {
   const results: number[][] = new Array(texts.length);
   const uncached: { idx: number; text: string }[] = [];
 

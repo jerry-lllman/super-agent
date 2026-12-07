@@ -5,6 +5,7 @@ import { UsageTracker } from "../usage/tracker";
 import { SessionStore } from "../session/store";
 import { MemoryStore } from "../memory/store";
 import { VectorStore } from "../rag/store";
+import { SqliteVectorStore } from "../rag/sqlite-store";
 
 export interface CommandContext {
   messages: ModelMessage[];
@@ -16,7 +17,7 @@ export interface CommandContext {
   makePromptCtx: () => PromptContext;
   ask: () => void;
   memoryStore?: MemoryStore;
-  vectorStore: VectorStore;
+  vectorStore: SqliteVectorStore;
   // [key: string]: any;
 }
 
