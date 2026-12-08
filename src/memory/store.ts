@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { bm25Search, SearchHit } from "./search";
 
 export interface MemoryEntry {
   name: string;
@@ -103,14 +104,8 @@ export class MemoryStore {
     return entries;
   }
 
-  search(query: string): MemoryEntry[] {
-    const all = this.list();
-    const keywords = query.toLowerCase().split(/\s+/);
-    return all.filter((entry) => {
-      const text =
-        `${entry.name} ${entry.description} ${entry.content}`.toLowerCase();
-      return keywords.some((kw) => text.includes(kw));
-    });
+  search(query: string, topK = 5): SearchHit[] {
+    return bm25Search(this.list(), query, topK);
   }
 
   loadIndex(): string {
@@ -159,7 +154,11 @@ export class MemoryStore {
       index,
       "",
       "使用 memory 工具的 read 操作来读取具体记忆内容。",
-      "记忆是线索，不是事实——使用前先验证其准确性。",
+      "",
+      "记忆使用原则：",
+      "- 记忆是线索，不是事实——使用前先验证（read_file、grep 确认）",
+      "- 不存代码能推导的、git 能查到、文档已经写了的",
+      "- 只存对话中出现的、其他地方推导不出来的信息",
     ];
 
     return lines.join("\n");
