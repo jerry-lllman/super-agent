@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { type ModelMessage } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
+import { createOpenAI } from "@ai-sdk/openai";
 
 import fs from "node:fs";
 import { createInterface } from "node:readline";
@@ -32,18 +33,23 @@ import { chunkDocument } from "./rag/chunker";
 import { memoryContext, ragContext } from "./context/prompt-pipes";
 import { SqliteVectorStore } from "./rag/sqlite-store";
 
-const MODEL_ID = "deepseek-v4.1-flash";
+// LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
+const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
+const MODEL_ID = USE_QWEN ? "qwen-plus-latest" : "deepseek-v4.1-flash";
 
 if (!process.env.DASHSCOPE_API_KEY) {
   throw Error("DASHSCOPE_API_KEY 不存在");
 }
 
-const llm = createDeepSeek({
-  baseURL: process.env.SUPER_AI_API_BASE_URL,
-  apiKey: process.env.SUPER_AI_API_KEY,
-});
-
-const model = llm(MODEL_ID);
+const model = USE_QWEN
+  ? createOpenAI({
+      baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      apiKey: process.env.DASHSCOPE_API_KEY,
+    }).chat(MODEL_ID)
+  : createDeepSeek({
+      baseURL: process.env.SUPER_AI_API_BASE_URL,
+      apiKey: process.env.SUPER_AI_API_KEY,
+    })(MODEL_ID);
 
 // ── Registry ────────────────────────────────
 const registry = new ToolRegistry();
