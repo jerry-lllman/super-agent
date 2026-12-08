@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { bm25Search, SearchHit } from "./search";
+import { lintAll, ValidationReport } from "./validator";
 
 export interface MemoryEntry {
   name: string;
@@ -8,6 +9,8 @@ export interface MemoryEntry {
   type: "user" | "feedback" | "project" | "reference";
   content: string;
   filePath: string;
+  lastWriteAt?: number;
+  lastReadAt?: number;
 }
 
 const MEMORY_DIR = ".memory";
@@ -39,7 +42,9 @@ export class MemoryStore {
     }
   }
 
-  save(entry: Omit<MemoryEntry, "filePath">): string {
+  save(
+    entry: Omit<MemoryEntry, "filePath" | "lastReadAt" | "lastWriteAt">,
+  ): string {
     this.init();
     const slug = entry.name
       .toLowerCase()
@@ -47,12 +52,15 @@ export class MemoryStore {
       .replace(/^-|-$/g, "");
     const filename = `${entry.type}_${slug}.md`;
     const filePath = path.join(this.memoryDir, filename);
+    const now = Date.now();
 
     const fileContent = [
       "---",
       `name: ${entry.name}`,
       `description: ${entry.description}`,
       `type: ${entry.type}`,
+      `lastReadAt: ${now}`,
+      `lastWriteAt: ${now}`,
       "---",
       "",
       entry.content,
@@ -119,10 +127,24 @@ export class MemoryStore {
   loadFile(filename: string): string | null {
     const filePath = path.join(this.memoryDir, filename);
     if (!fs.existsSync(filePath)) return null;
+    this.touchReadAt(filename);
     const raw = fs.readFileSync(filePath, "utf-8");
     return raw.length > MAX_FILE_CHARS
       ? raw.slice(0, MAX_FILE_CHARS) + "\n...(已截断)"
       : raw;
+  }
+
+  private touchReadAt(filename: string): void {
+    const filePath = path.join(this.memoryDir, filename);
+    const raw = fs.readFileSync(filePath, "utf-8");
+    const now = Date.now();
+    let updated: string;
+    if (/^lastReadAt:.*$/m.test(raw)) {
+      updated = raw.replace(/^lastReadAt:.*$/m, `lastReadAt: ${now}`);
+    } else {
+      updated = raw.replace(/^---\n/, `---\nlastReadAt: ${now}\n`);
+    }
+    fs.writeFileSync(filePath, updated, "utf-8");
   }
 
   delete(filename: string): boolean {
@@ -136,6 +158,10 @@ export class MemoryStore {
       .filter((l) => !l.includes(`(${filename})`));
     fs.writeFileSync(this.indexPath, lines.join("\n"), "utf-8");
     return true;
+  }
+
+  lint(): ValidationReport[] {
+    return lintAll(this.list(), this.baseDir);
   }
 
   buildPromptSection(): string {
@@ -185,6 +211,8 @@ export class MemoryStore {
       description: meta.description || "",
       type: meta.type as MemoryEntry["type"],
       content: match[2].trim(),
+      lastWriteAt: meta.lastWriteAt ? Number(meta.lastWriteAt) : undefined,
+      lastReadAt: meta.lastReadAt ? Number(meta.lastReadAt) : undefined,
     };
   }
 }
