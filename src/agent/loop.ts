@@ -7,6 +7,7 @@ import {
   resetHistory,
 } from "./loop-detection";
 import { isRetryable, calculateDelay, sleep } from "./retry";
+import { cyan, gray, green, red, fmtInput, fmtResult, isFailure } from "../utils/log";
 import { normalizeUsage, UsageTracker } from "../usage/tracker";
 
 const MAX_STEPS = 100;
@@ -27,7 +28,7 @@ export async function agentLoop(
 
   while (step < MAX_STEPS) {
     step++;
-    console.log(`\n--- Step ${step} ---`);
+    console.log(gray(`\n── Step ${step} ──`));
 
     let hasToolCall = false;
     let fullText = "";
@@ -70,7 +71,7 @@ export async function agentLoop(
             case "tool-call": {
               hasToolCall = true;
               lastToolCall = { name: part.toolName, input: part.input };
-              const callLine = `[调用: ${part.toolName}(${JSON.stringify(part.input)})]`;
+              const callLine = `${cyan("▶")} ${part.toolName}  ${fmtInput(part.input)}`;
               console.log(atLineStart ? callLine : `\n${callLine}`);
               atLineStart = false;
 
@@ -96,9 +97,8 @@ export async function agentLoop(
                 typeof part.output === "string"
                   ? part.output
                   : JSON.stringify(part.output);
-              const preview =
-                output.length > 120 ? output.slice(0, 120) + "..." : output;
-              console.log(`  [结果: ${part.toolName}] ${preview}`);
+              const mark = isFailure(output) ? red("✗") : green("✓");
+              console.log(`  ${mark} ${part.toolName}  ${gray(fmtResult(output))}`);
               atLineStart = true;
               if (lastToolCall) {
                 recordResult(
@@ -174,7 +174,6 @@ export async function agentLoop(
       break;
     }
 
-    console.log("  \u2192 继续下一步...");
   }
 
   if (step >= MAX_STEPS) {

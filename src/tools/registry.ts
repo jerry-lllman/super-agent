@@ -190,10 +190,10 @@ export class ToolRegistry {
         execute: async (input: any) => {
           if (isSafe) {
             await registry.acquireConcurrent();
-            console.log(`  [并发] ${tool.name} 获取共享锁`);
+            if (process.env.DEBUG_TOOLS) console.log(`  [并发] ${tool.name} 获取共享锁`);
           } else {
             await registry.acquireExclusive();
-            console.log(`  [串行] ${tool.name} 获取独占锁，等待其他工具完成`);
+            if (process.env.DEBUG_TOOLS) console.log(`  [串行] ${tool.name} 获取独占锁`);
           }
           try {
             const raw = await executeFn(input);

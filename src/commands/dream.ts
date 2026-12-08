@@ -45,10 +45,10 @@ export const dreamCommands: CommandHandler[] = [
       const lost = [...namesBefore].filter((n) => !namesAfter.has(n));
       if (lost.length > 0) {
         console.log(
-          `   [dream 警告] 以下记忆整理后已不存在：${lost.join("、")}（可在 .memory/.trash/ 中找回）`,
+          `  ⚠ [dream] 以下记忆整理后已不存在：${lost.join("、")}（可在 .memory/.trash/ 中找回）`,
         );
       }
-      console.log(`   [dream 完成]\n`);
+      console.log(`✔ [dream] 完成\n`);
       ctx.ask();
     });
 
