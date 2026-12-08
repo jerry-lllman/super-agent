@@ -2,10 +2,12 @@ import type { MemoryStore } from "../memory/store";
 import type { ToolDefinition } from "./registry";
 
 export function createMemoryTool(memoryStore: MemoryStore): ToolDefinition {
+  // 本会话内最近 save 写入的文件，禁止被紧接着 delete（防止合并结果被误删）
+  const savedFiles = new Set<string>();
   return {
     name: "memory",
     description:
-      "管理跨会话记忆。action: save | list | search | read | delete | lint。read/delete 需要 filename（如 project_xxx.md）；save 同名自动覆盖；lint 结果自带内容预览，不需要逐条 read",
+      "管理跨会话记忆。action: save | list | search | read | delete | lint。read/delete 需要 filename（如 project_xxx.md）；save 以 name 为唯一键，同名自动覆盖（type 变化时旧文件移入回收站）；save 返回的文件不能再 delete；delete 为软删除；lint 结果自带内容预览，不需要逐条 read",
     parameters: {
       type: "object",
       properties: {
@@ -42,6 +44,7 @@ export function createMemoryTool(memoryStore: MemoryStore): ToolDefinition {
             type: args.type,
             content: args.content,
           });
+          savedFiles.add(filename);
           return `已保存到记忆: ${filename}`;
         }
         case "list": {
@@ -74,6 +77,8 @@ export function createMemoryTool(memoryStore: MemoryStore): ToolDefinition {
             `文件不存在: ${args.filename}`
           );
         case "delete":
+          if (savedFiles.has(args.filename))
+            return `删除被拒绝：${args.filename} 刚由 save 写入，不应删除。如确需删除，请先确认并换一步操作。`;
           return memoryStore.delete(args.filename)
             ? `已删除: ${args.filename}`
             : `文件不存在: ${args.filename}`;

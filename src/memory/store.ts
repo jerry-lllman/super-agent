@@ -15,6 +15,7 @@ export interface MemoryEntry {
 
 const MEMORY_DIR = ".memory";
 const INDEX_FILE = "MEMORY.md";
+const TRASH_DIR = ".trash";
 const MAX_INDEX_LINES = 200;
 const MAX_FILE_CHARS = 4_000;
 
@@ -65,6 +66,14 @@ export class MemoryStore {
       "",
       entry.content,
     ].join("\n");
+
+    // 以 name 为唯一键：同名但文件名不同（type 变了）的旧文件移入回收站
+    for (const old of this.list()) {
+      const oldFilename = path.basename(old.filePath);
+      if (old.name === entry.name && oldFilename !== filename) {
+        this.delete(oldFilename);
+      }
+    }
 
     fs.writeFileSync(filePath, fileContent, "utf8");
     this.updateIndex(entry.name, filename, entry.description);
@@ -150,7 +159,10 @@ export class MemoryStore {
   delete(filename: string): boolean {
     const filePath = path.join(this.memoryDir, filename);
     if (!fs.existsSync(filePath)) return false;
-    fs.unlinkSync(filePath);
+    // 软删除：移入 .memory/.trash/，可恢复
+    const trashDir = path.join(this.memoryDir, TRASH_DIR);
+    fs.mkdirSync(trashDir, { recursive: true });
+    fs.renameSync(filePath, path.join(trashDir, `${Date.now()}_${filename}`));
 
     const indexContent = fs.readFileSync(this.indexPath, "utf-8");
     const lines = indexContent
