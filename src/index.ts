@@ -32,6 +32,7 @@ import { ragCommands } from "./commands/rag";
 import { chunkDocument } from "./rag/chunker";
 import { memoryContext, ragContext } from "./context/prompt-pipes";
 import { SqliteVectorStore } from "./rag/sqlite-store";
+import { dreamCommands } from "./commands/dream";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -71,6 +72,7 @@ const dispath = createDispatcher([
   ...contextCommands,
   ...memoryCommands,
   ...ragCommands,
+  ...dreamCommands,
 ]);
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
@@ -118,7 +120,7 @@ async function main() {
       }
 
       const ctx: CommandContext = {
-        // modelName: "DeepSeek V4.1 Flash",
+        model,
         messages,
         timestamps,
         registry,
@@ -157,27 +159,23 @@ async function main() {
     });
   }
 
-  console.log('Super Agent v0.11 — Memory System (type "exit" to quit)');
+  console.log('Super Agent v0.13 — Memory Maintenance (type "exit" to quit)');
   console.log("快捷命令：");
-  console.log("  /memory         — 查看所有记忆");
-  console.log("  /memory search  — 搜索记忆");
-  console.log("  /context        — 终端里看 context 占用矩阵");
-  console.log("  /usage          — 累计 token 用量和成本");
-  console.log("  status          — 当前消息数、token 和记忆数");
+  console.log("  ingest <path>   — 导入文档到知识库");
+  console.log("  /rag            — 查看知识库状态");
+  console.log("  /memory         — 查看记忆（带 ⚠️ 标记）");
+  console.log("  /lint           — 扫描记忆库");
+  console.log("  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）");
+  console.log("  /context        — context 占用矩阵");
+  console.log("  status          — 当前状态");
   console.log("");
-  console.log(`  已加载 ${memoryStore.list().length} 条历史记忆`);
-  console.log("");
+
   if (fs.existsSync("docs")) {
     const files = fs.readdirSync("docs").filter((f) => f.endsWith(".md"));
     if (files.length > 0) {
       console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
-      const imported = new Set(vectorStore.sources());
       for (const f of files) {
         const path = `docs/${f}`;
-        if (imported.has(path)) {
-          console.log(`    ${f} → 已导入，跳过`);
-          continue;
-        }
         const text = fs.readFileSync(path, "utf-8");
         const chunks = chunkDocument(path, text);
         const embeddings = await embed(

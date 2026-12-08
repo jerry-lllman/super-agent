@@ -8,6 +8,7 @@ import { VectorStore } from "../rag/store";
 import { SqliteVectorStore } from "../rag/sqlite-store";
 
 export interface CommandContext {
+  model: any;
   messages: ModelMessage[];
   timestamps: Map<number, number>;
   registry: ToolRegistry;

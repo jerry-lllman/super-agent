@@ -9,7 +9,7 @@ import {
 import { isRetryable, calculateDelay, sleep } from "./retry";
 import { normalizeUsage, UsageTracker } from "../usage/tracker";
 
-const MAX_STEPS = 15;
+const MAX_STEPS = 100;
 const MAX_RETRIES = 3;
 // const TOKEN_BUDGET = 50000;
 
