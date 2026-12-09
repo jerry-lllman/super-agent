@@ -1,8 +1,8 @@
-import { cosineSimilarity } from "./embedder.js";
-import type { StoredChunk } from "./store.js";
-import type { VectorStore } from "./store.js";
-import type { EmbeddingFn } from "./embedder.js";
-import { embed } from "./embedder.js";
+import { cosineSimilarity } from "./embedder";
+import type { StoredChunk } from "./store";
+import type { VectorStore } from "./store";
+import type { EmbeddingFn } from "./embedder";
+import { embed } from "./embedder";
 
 export interface SearchResult {
   chunk: StoredChunk;

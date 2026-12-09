@@ -33,6 +33,8 @@ import { chunkDocument } from "./rag/chunker";
 import { memoryContext, ragContext } from "./context/prompt-pipes";
 import { SqliteVectorStore } from "./rag/sqlite-store";
 import { dreamCommands } from "./commands/dream";
+import { SkillLoader } from "./skills/loader";
+import { createSkillCommands } from "./commands/skill";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -67,12 +69,18 @@ const vectorStore = new SqliteVectorStore("knowledge.db");
 const embedFn = createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY);
 registry.register(...createRagTools(vectorStore, embedFn));
 
+// ── Skills ────────────────────────────────
+const skillLoader = new SkillLoader(".");
+const loadedSkills = skillLoader.load();
+const activeSkills = new Set<string>();
+
 // ── Commands ────────────────────────────────
 const dispath = createDispatcher([
   ...contextCommands,
   ...memoryCommands,
   ...ragCommands,
   ...dreamCommands,
+  ...createSkillCommands(skillLoader, activeSkills),
 ]);
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
