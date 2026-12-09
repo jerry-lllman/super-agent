@@ -3,7 +3,8 @@ import { type ModelMessage } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createOpenAI } from "@ai-sdk/openai";
 
-import fs from "node:fs";
+// 仅用于下方启动时自动导入 docs/ 到 RAG 知识库；RAG 已停用，如需恢复请取消注释
+// import fs from "node:fs";
 import { createInterface } from "node:readline";
 import { ToolDefinition, ToolRegistry } from "./tools/registry";
 import { allTools } from "./tools";
@@ -26,12 +27,14 @@ import { contextCommands } from "./commands/context";
 import { MemoryStore } from "./memory/store";
 import { createMemoryTool } from "./tools/memory-tools";
 import { memoryCommands } from "./commands/memory";
-import { createDashScopeEmbedder, embed } from "./rag/embedder";
-import { createRagTools } from "./tools/rag-tools";
-import { ragCommands } from "./commands/rag";
-import { chunkDocument } from "./rag/chunker";
-import { memoryContext, ragContext } from "./context/prompt-pipes";
-import { SqliteVectorStore } from "./rag/sqlite-store";
+// [RAG 入口已注释停用] 默认依赖阿里云 DashScope Embedding API（收费），避免启动或检索时产生费用；
+// 如需零成本启用本地 RAG（Ollama / 本地 ONNX 模型 / 纯 FTS5），请参考 docs/zero-cost-rag.md
+// import { createDashScopeEmbedder, embed } from "./rag/embedder";
+// import { createRagTools } from "./tools/rag-tools";
+// import { ragCommands } from "./commands/rag";
+// import { chunkDocument } from "./rag/chunker";
+// import { SqliteVectorStore } from "./rag/sqlite-store";
+import { memoryContext /*, ragContext */ } from "./context/prompt-pipes";
 import { dreamCommands } from "./commands/dream";
 import { SkillLoader } from "./skills/loader";
 import { createSkillCommands } from "./commands/skill";
@@ -40,8 +43,9 @@ import { createSkillCommands } from "./commands/skill";
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
 const MODEL_ID = USE_QWEN ? "qwen-plus-latest" : "deepseek-v4.1-flash";
 
-if (!process.env.DASHSCOPE_API_KEY) {
-  throw Error("DASHSCOPE_API_KEY 不存在");
+// RAG 入口已停用，仅在使用 Qwen（LLM_PROVIDER=qwen）时才需要 DASHSCOPE_API_KEY
+if (USE_QWEN && !process.env.DASHSCOPE_API_KEY) {
+  throw Error("LLM_PROVIDER=qwen 时需要配置 DASHSCOPE_API_KEY");
 }
 
 const model = USE_QWEN
@@ -64,10 +68,11 @@ const memoryStore = new MemoryStore(".");
 memoryStore.init();
 registry.register(createMemoryTool(memoryStore));
 
-// ── RAG ────────────────────────────────
-const vectorStore = new SqliteVectorStore("knowledge.db");
-const embedFn = createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY);
-registry.register(...createRagTools(vectorStore, embedFn));
+// ── RAG（已停用，避免调用收费的 DashScope Embedding API）────────────────────────────────
+// 如需恢复或改为零成本本地 Embedding，请参考 docs/zero-cost-rag.md 后取消以下注释
+// const vectorStore = new SqliteVectorStore("knowledge.db");
+// const embedFn = createDashScopeEmbedder(process.env.DASHSCOPE_API_KEY!);
+// registry.register(...createRagTools(vectorStore, embedFn));
 
 // ── Skills ────────────────────────────────
 const skillLoader = new SkillLoader(".");
@@ -78,7 +83,7 @@ const activeSkills = new Set<string>();
 const dispath = createDispatcher([
   ...contextCommands,
   ...memoryCommands,
-  ...ragCommands,
+  // ...ragCommands, // [RAG 已停用] 对应 /rag 与 ingest <path> 命令
   ...dreamCommands,
   ...createSkillCommands(skillLoader, activeSkills),
 ]);
@@ -99,7 +104,7 @@ async function main() {
     .pipe("toolGuide", toolGuide())
     .pipe("deferredTools", deferredTools())
     .pipe("memoryContent", memoryContext(memoryStore))
-    .pipe("ragContext", ragContext(vectorStore))
+    // .pipe("ragContext", ragContext(vectorStore)) // [RAG 已停用] 不再向 System Prompt 注入知识库提示
     .pipe("sessionContext", sessionContext());
 
   const rl = createInterface({
@@ -138,7 +143,7 @@ async function main() {
         makePromptCtx,
         ask,
         memoryStore,
-        vectorStore,
+        // vectorStore, // [RAG 已停用] 恢复 RAG 时一并取消注释
       };
 
       const handled = dispath(trimmed, ctx);
@@ -169,8 +174,9 @@ async function main() {
 
   console.log('Super Agent v0.13 — Memory Maintenance (type "exit" to quit)');
   console.log("快捷命令：");
-  console.log("  ingest <path>   — 导入文档到知识库");
-  console.log("  /rag            — 查看知识库状态");
+  // [RAG 已停用] 避免自动调用阿里云 DashScope Embedding 接口产生费用，零成本方案见 docs/zero-cost-rag.md
+  // console.log("  ingest <path>   — 导入文档到知识库");
+  // console.log("  /rag            — 查看知识库状态");
   console.log("  /memory         — 查看记忆（带 ⚠️ 标记）");
   console.log("  /lint           — 扫描记忆库");
   console.log("  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）");
@@ -178,26 +184,28 @@ async function main() {
   console.log("  status          — 当前状态");
   console.log("");
 
-  if (fs.existsSync("docs")) {
-    const files = fs.readdirSync("docs").filter((f) => f.endsWith(".md"));
-    if (files.length > 0) {
-      console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
-      for (const f of files) {
-        const path = `docs/${f}`;
-        const text = fs.readFileSync(path, "utf-8");
-        const chunks = chunkDocument(path, text);
-        const embeddings = await embed(
-          embedFn,
-          chunks.map((c) => c.text),
-        );
-        vectorStore.addBatch(
-          chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })),
-        );
-        console.log(`    ${f} → ${chunks.length} 个片段`);
-      }
-      console.log(`  知识库就绪，共 ${vectorStore.size()} 个片段\n`);
-    }
-  }
+  // [RAG 已停用] 原本每次启动都会遍历 docs/*.md 调用 DashScope Embedding API 重新向量化，
+  // 容易在无感知情况下产生计费；如需启用请先按 docs/zero-cost-rag.md 切换为零成本方案再取消注释。
+  // if (fs.existsSync("docs")) {
+  //   const files = fs.readdirSync("docs").filter((f) => f.endsWith(".md"));
+  //   if (files.length > 0) {
+  //     console.log(`  发现 ${files.length} 个文档，自动导入知识库...`);
+  //     for (const f of files) {
+  //       const path = `docs/${f}`;
+  //       const text = fs.readFileSync(path, "utf-8");
+  //       const chunks = chunkDocument(path, text);
+  //       const embeddings = await embed(
+  //         embedFn,
+  //         chunks.map((c) => c.text),
+  //       );
+  //       vectorStore.addBatch(
+  //         chunks.map((c, i) => ({ chunk: c, embedding: embeddings[i] })),
+  //       );
+  //       console.log(`    ${f} → ${chunks.length} 个片段`);
+  //     }
+  //     console.log(`  知识库就绪，共 ${vectorStore.size()} 个片段\n`);
+  //   }
+  // }
 
   ask();
 }

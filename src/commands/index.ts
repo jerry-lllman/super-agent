@@ -18,7 +18,8 @@ export interface CommandContext {
   makePromptCtx: () => PromptContext;
   ask: () => void;
   memoryStore?: MemoryStore;
-  vectorStore: SqliteVectorStore;
+  // RAG 入口已默认停用（见 src/index.ts），因此改为可选字段
+  vectorStore?: SqliteVectorStore;
   // [key: string]: any;
 }
 
