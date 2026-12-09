@@ -38,6 +38,10 @@ import { memoryContext /*, ragContext */ } from "./context/prompt-pipes";
 import { dreamCommands } from "./commands/dream";
 import { SkillLoader } from "./skills/loader";
 import { createSkillCommands } from "./commands/skill";
+import { createPluginCommands } from "./commands/plugin";
+import { PluginManager } from "./plugins/manager";
+import { supabasePlugin } from "./plugins/supabase-plugin";
+import { PluginDefinition } from "./plugins/types";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -79,6 +83,12 @@ const skillLoader = new SkillLoader(".");
 const loadedSkills = skillLoader.load();
 const activeSkills = new Set<string>();
 
+// ── Plugins ────────────────────────────────
+const pluginManager = new PluginManager(registry);
+const availablePlugins = new Map<string, PluginDefinition>([
+  ["supabase", supabasePlugin], // 是直接写死在项目里面的，调研一下这个真实的产品怎么做
+]);
+
 // ── Commands ────────────────────────────────
 const dispath = createDispatcher([
   ...contextCommands,
@@ -86,11 +96,24 @@ const dispath = createDispatcher([
   // ...ragCommands, // [RAG 已停用] 对应 /rag 与 ingest <path> 命令
   ...dreamCommands,
   ...createSkillCommands(skillLoader, activeSkills),
+  ...createPluginCommands(pluginManager, availablePlugins),
 ]);
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
 async function main() {
-  await connectGithubMCP(registry);
+  // 这个每次都耗时，先注释掉
+  // await connectGithubMCP(registry);
+
+  // 启动时自动加载插件
+  console.log("  加载插件...");
+  for (const [name, def] of availablePlugins) {
+    try {
+      const tools = await pluginManager.load(def);
+      console.log(`  ✓ ${name} — ${tools.length} 个工具`);
+    } catch {
+      console.log(`  ✗ ${name} — 加载失败`);
+    }
+  }
 
   const store = new SessionStore();
   let messages: ModelMessage[] = [];
@@ -128,6 +151,7 @@ async function main() {
       if (!trimmed || trimmed === "exit") {
         console.log("Bye!");
         await registry.closeAllMCP();
+        await pluginManager.unloadAll();
         rl.close();
         return;
       }
@@ -172,8 +196,12 @@ async function main() {
     });
   }
 
-  console.log('Super Agent v0.13 — Memory Maintenance (type "exit" to quit)');
+  console.log('Super Agent v0.15 — Plugins (type "exit" to quit)');
   console.log("快捷命令：");
+  console.log("  /plugin          — 查看插件状态");
+  console.log("  /plugin load X   — 加载插件");
+  console.log("  /plugin unload X — 卸载插件");
+  console.log("  /skill           — 查看 skills");
   // [RAG 已停用] 避免自动调用阿里云 DashScope Embedding 接口产生费用，零成本方案见 docs/zero-cost-rag.md
   // console.log("  ingest <path>   — 导入文档到知识库");
   // console.log("  /rag            — 查看知识库状态");

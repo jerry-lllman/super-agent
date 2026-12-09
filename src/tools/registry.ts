@@ -23,13 +23,18 @@ export class ToolRegistry {
   private concurrentCount = 0;
   private waitQueue: Array<() => void> = [];
 
-  private discoveredTools = new Set<string>()
+  private discoveredTools = new Set<string>();
 
   // 批量注册工具定义；同名工具会被后注册的定义覆盖。
   register(...tools: ToolDefinition[]): void {
     for (const tool of tools) {
       this.tools.set(tool.name, tool);
     }
+  }
+
+  unregister(name: string): boolean {
+    this.discoveredTools.delete(name);
+    return this.tools.delete(name);
   }
 
   // 连接一个 MCP 服务器，把远端工具转换成本项目统一的 ToolDefinition 并注册。
@@ -60,7 +65,7 @@ export class ToolRegistry {
         maxResultChars: 3000,
         shouldDefer: true,
         searchHint: `${serverName} ${tool.name} ${tool.description}`,
-        execute: async (input: any) => toolClient.callTool(originalName, input)
+        execute: async (input: any) => toolClient.callTool(originalName, input),
       });
 
       registered.push(prefixName);
@@ -89,28 +94,28 @@ export class ToolRegistry {
 
   // 返回当前应放入模型 prompt 的工具；延迟工具只有被 tool_search 发现后才会激活。
   getActiveTools(): ToolDefinition[] {
-    return this.getAll().filter(tool => {
+    return this.getAll().filter((tool) => {
       if (tool.shouldDefer && !this.discoveredTools.has(tool.name)) {
-        return false
+        return false;
       }
-      return true
-    })
+      return true;
+    });
   }
 
   // 生成延迟工具摘要，放进系统提示中引导模型先用 tool_search 获取完整 Schema。
   getDeferredToolSummary(): string {
-    const deferred = this.getAll().filter(tool => {
-      return tool.shouldDefer && !this.discoveredTools.has(tool.name)
-    })
+    const deferred = this.getAll().filter((tool) => {
+      return tool.shouldDefer && !this.discoveredTools.has(tool.name);
+    });
 
-    if (deferred.length === 0) return ''
+    if (deferred.length === 0) return "";
 
-    const lines = deferred.map(t => {
-      const hint = t.searchHint ? ` - ${t.searchHint}` : ''
-      return `  - ${t.name}${hint}`
-    })
+    const lines = deferred.map((t) => {
+      const hint = t.searchHint ? ` - ${t.searchHint}` : "";
+      return `  - ${t.name}${hint}`;
+    });
 
-    return `\n以下工具可用，但需要先通过 tool_search 搜索获取完整定义：\n${lines.join('\n')}`
+    return `\n以下工具可用，但需要先通过 tool_search 搜索获取完整定义：\n${lines.join("\n")}`;
   }
 
   // 粗略估算工具定义占用的 token，帮助观察延迟加载节省了多少 prompt 空间。
@@ -122,19 +127,19 @@ export class ToolRegistry {
       const schemaSize = JSON.stringify({
         name: tool.name,
         description: tool.description,
-        parameters: tool.parameters
-      }).length
+        parameters: tool.parameters,
+      }).length;
 
-      const tokens = Math.ceil(schemaSize / 4)
+      const tokens = Math.ceil(schemaSize / 4);
 
       if (tool.shouldDefer && !this.discoveredTools.has(tool.name)) {
-        deferred += tokens
+        deferred += tokens;
       } else {
-        active += tokens
+        active += tokens;
       }
     }
 
-    return { active, deferred, total: active + deferred }
+    return { active, deferred, total: active + deferred };
   }
 
   // 获取共享锁：并发安全工具可同时运行，但必须等待独占工具完成。
@@ -175,7 +180,7 @@ export class ToolRegistry {
   toAISDKFormat(): Record<string, any> {
     const result: Record<string, any> = {};
 
-    const activeTools = this.getActiveTools()
+    const activeTools = this.getActiveTools();
 
     for (const tool of activeTools) {
       const maxChars = tool.maxResultChars;
@@ -190,10 +195,12 @@ export class ToolRegistry {
         execute: async (input: any) => {
           if (isSafe) {
             await registry.acquireConcurrent();
-            if (process.env.DEBUG_TOOLS) console.log(`  [并发] ${tool.name} 获取共享锁`);
+            if (process.env.DEBUG_TOOLS)
+              console.log(`  [并发] ${tool.name} 获取共享锁`);
           } else {
             await registry.acquireExclusive();
-            if (process.env.DEBUG_TOOLS) console.log(`  [串行] ${tool.name} 获取独占锁`);
+            if (process.env.DEBUG_TOOLS)
+              console.log(`  [串行] ${tool.name} 获取独占锁`);
           }
           try {
             const raw = await executeFn(input);
@@ -215,27 +222,28 @@ export class ToolRegistry {
 
   // 根据 tool_search 查询激活延迟工具；当前实现只接受精确名称或逗号分隔名称。
   searchTools(query: string): ToolDefinition[] {
-    const q = query.trim()
-    const results: ToolDefinition[] = []
+    const q = query.trim();
+    const results: ToolDefinition[] = [];
 
-    const names = q.includes(',')
-      ? q.split(',').map(n => n.trim()).filter(Boolean)
-      : [q]
+    const names = q.includes(",")
+      ? q
+          .split(",")
+          .map((n) => n.trim())
+          .filter(Boolean)
+      : [q];
 
     for (const name of names) {
-      console.log(`[search_tool: tool_name]: ${name}`)
-      const tool = this.tools.get(name)
+      console.log(`[search_tool: tool_name]: ${name}`);
+      const tool = this.tools.get(name);
 
-      if (tool && tool.name !== 'tool_search') {
-        results.push(tool)
-        this.discoveredTools.add(tool.name)
+      if (tool && tool.name !== "tool_search") {
+        results.push(tool);
+        this.discoveredTools.add(tool.name);
       }
     }
 
-    return results
+    return results;
   }
-
-
 }
 
 // 对超长工具结果保留头尾内容，降低上下文占用同时保留关键信息线索。
