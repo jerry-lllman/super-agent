@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "start:gateway": "SUPER_AI_API_BASE_URL=http://127.0.0.1:30001/brconnector SUPER_AI_API_KEY=sk-none tsx src/index.ts",
-    "start:qwen": "LLM_PROVIDER=qwen tsx src/index.ts"
+    "start:gateway": "cross-env SUPER_AI_API_BASE_URL=http://127.0.0.1:30001/brconnector SUPER_AI_API_KEY=sk-none tsx src/index.ts",
+    "start:qwen": "cross-env LLM_PROVIDER=qwen tsx src/index.ts"
   },
   "keywords": [],
   "author": "",
@@ -28,6 +28,7 @@
   "devDependencies": {
     "@types/node": "^25.6.0",
     "@types/turndown": "^5.0.6",
+    "cross-env": "^10.1.0",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3"
   }
