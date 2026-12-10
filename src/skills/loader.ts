@@ -64,16 +64,6 @@ export class SkillLoader {
 
     const lines: string[] = [];
 
-    if (activeSkills.size > 0) {
-      for (const name of activeSkills) {
-        const skill = this.skills.get(name);
-        if (!skill) continue;
-        lines.push(`[激活的 Skill: ${skill.name}]`);
-        lines.push(skill.content);
-        lines.push("");
-      }
-    }
-
     const available = this.list()
       .filter((s) => !activeSkills.has(s.name))
       .map((s) => {
@@ -82,8 +72,19 @@ export class SkillLoader {
       });
 
     if (available.length > 0) {
-      lines.push("可用的 Skills（输入 /skill load <name> 激活）：");
+      lines.push(
+        "可用的 Skills（用户输入 /<skill-name> 即可激活，例如 /code-review）：",
+      );
       lines.push(...available);
+    }
+
+    // 已激活 Skill 的正文已经作为用户消息写进对话历史，这里只提示状态，
+    // 避免同一段内容既在 System Prompt 又在历史消息里各算一次 token。
+    const active = this.list().filter((s) => activeSkills.has(s.name));
+    if (active.length > 0) {
+      lines.push(
+        `已激活的 Skill：${active.map((s) => `/${s.name}`).join("、")}（正文已在本轮对话历史中，按其中要求执行）`,
+      );
     }
 
     return lines.length > 0 ? lines.join("\n") : null;

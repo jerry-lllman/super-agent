@@ -104,7 +104,7 @@ export class PluginManager {
   }> {
     return Array.from(this.plugins.values()).map((p) => ({
       name: p.definition.name,
-      version: p.definition.name,
+      version: p.definition.version,
       description: p.definition.description,
       tools: p.tools,
     }));

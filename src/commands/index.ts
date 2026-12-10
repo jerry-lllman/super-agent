@@ -6,6 +6,7 @@ import { SessionStore } from "../session/store";
 import { MemoryStore } from "../memory/store";
 import { VectorStore } from "../rag/store";
 import { SqliteVectorStore } from "../rag/sqlite-store";
+import { SkillLoader } from "../skills/loader";
 
 export interface CommandContext {
   model: any;
@@ -18,6 +19,12 @@ export interface CommandContext {
   makePromptCtx: () => PromptContext;
   ask: () => void;
   memoryStore?: MemoryStore;
+  // 当前模型信息：避免 /context、/status 里硬编码模型名与窗口大小
+  modelId: string;
+  contextWindowTokens: number;
+  // Skills：/context 统计与 /status 展示用
+  skillLoader: SkillLoader;
+  activeSkills: Set<string>;
   // RAG 入口已默认停用（见 src/index.ts），因此改为可选字段
   vectorStore?: SqliteVectorStore;
   // [key: string]: any;

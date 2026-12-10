@@ -40,7 +40,7 @@ export function createPluginCommands(
     },
 
     // /plugin load <name>
-    (cmd, _ctx) => {
+    (cmd, ctx) => {
       const match = cmd.match(/^\/plugin\s+load\s+(\S+)$/);
       if (!match) return false;
       const name = match[1];
@@ -67,26 +67,35 @@ export function createPluginCommands(
         })
         .catch((err) => {
           console.log(`\n[plugins] 加载 ${name} 失败: ${err.message}\n`);
-        });
+        })
+        // 日志打完再恢复输入提示，否则 "You:" 会先于插件日志出现
+        .finally(() => ctx.ask());
 
-      return true;
+      return "async";
     },
 
     // /plugin unload <name>
-    (cmd, _ctx) => {
+    (cmd, ctx) => {
       const match = cmd.match(/^\/plugin\s+unload\s+(\S+)$/);
       if (!match) return false;
       const name = match[1];
 
-      pluginManager.unload(name).then((ok) => {
-        if (ok) {
-          console.log(`\n[plugins] 已卸载 ${name}，相关工具已移除\n`);
-        } else {
-          console.log(`\n[plugins] ${name} 未加载\n`);
-        }
-      });
+      pluginManager
+        .unload(name)
+        .then((ok) => {
+          if (ok) {
+            console.log(`\n[plugins] 已卸载 ${name}，相关工具已移除\n`);
+          } else {
+            console.log(`\n[plugins] ${name} 未加载\n`);
+          }
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.log(`\n[plugins] 卸载 ${name} 失败: ${msg}\n`);
+        })
+        .finally(() => ctx.ask());
 
-      return true;
+      return "async";
     },
   ];
 }

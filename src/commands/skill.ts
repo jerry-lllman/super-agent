@@ -2,7 +2,7 @@ import { ModelMessage } from "ai";
 import { CommandHandler } from ".";
 import { SkillLoader } from "../skills/loader";
 import { agentLoop } from "../agent/loop";
-import { cyan, gray, green } from "../utils/log";
+import { cyan, gray, green, red } from "../utils/log";
 
 export function createSkillCommands(
   skillLoader: SkillLoader,
@@ -56,14 +56,20 @@ export function createSkillCommands(
         ctx.messages,
         currentSystem,
         ctx.tracker,
-      ).then(() => {
-        const newMessages = ctx.messages.slice(beforeLen);
-        const now = Date.now();
-        for (let i = beforeLen; i < ctx.messages.length; i++)
-          ctx.timestamps.set(i, now);
-        ctx.sessionStore.appendAll(newMessages);
-        ctx.ask();
-      });
+      )
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          console.log(red(`\n[skills] 执行 ${name} 失败: ${msg}\n`));
+        })
+        .finally(() => {
+          // 成功失败都要落盘并恢复输入提示，否则 REPL 会卡在 "You: "
+          const newMessages = ctx.messages.slice(beforeLen);
+          const now = Date.now();
+          for (let i = beforeLen; i < ctx.messages.length; i++)
+            ctx.timestamps.set(i, now);
+          ctx.sessionStore.appendAll(newMessages);
+          ctx.ask();
+        });
 
       return "async";
     },

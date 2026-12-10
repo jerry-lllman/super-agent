@@ -46,6 +46,9 @@ import { PluginDefinition } from "./plugins/types";
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
 const MODEL_ID = USE_QWEN ? "qwen-plus-latest" : "deepseek-v4.1-flash";
+// 上下文窗口大小（tokens），/context 的矩阵分母；换模型时可用环境变量覆盖
+const CONTEXT_WINDOW_TOKENS =
+  Number(process.env.CONTEXT_WINDOW_TOKENS) || 1_000_000;
 
 // RAG 入口已停用，仅在使用 Qwen（LLM_PROVIDER=qwen）时才需要 DASHSCOPE_API_KEY
 if (USE_QWEN && !process.env.DASHSCOPE_API_KEY) {
@@ -80,7 +83,7 @@ registry.register(createMemoryTool(memoryStore));
 
 // ── Skills ────────────────────────────────
 const skillLoader = new SkillLoader(".");
-const loadedSkills = skillLoader.load();
+skillLoader.load(); // 只为填充内部 map，列表由 buildPromptSection 注入 System Prompt
 const activeSkills = new Set<string>();
 
 // ── Plugins ────────────────────────────────
@@ -128,6 +131,8 @@ async function main() {
     .pipe("deferredTools", deferredTools())
     .pipe("memoryContent", memoryContext(memoryStore))
     // .pipe("ragContext", ragContext(vectorStore)) // [RAG 已停用] 不再向 System Prompt 注入知识库提示
+    // skills 放在 memory 之后、session 之前：激活状态变化频率介于两者之间
+    .pipe("skills", () => skillLoader.buildPromptSection(activeSkills))
     .pipe("sessionContext", sessionContext());
 
   const rl = createInterface({
@@ -167,6 +172,10 @@ async function main() {
         makePromptCtx,
         ask,
         memoryStore,
+        modelId: MODEL_ID,
+        contextWindowTokens: CONTEXT_WINDOW_TOKENS,
+        skillLoader,
+        activeSkills,
         // vectorStore, // [RAG 已停用] 恢复 RAG 时一并取消注释
       };
 
@@ -201,7 +210,8 @@ async function main() {
   console.log("  /plugin          — 查看插件状态");
   console.log("  /plugin load X   — 加载插件");
   console.log("  /plugin unload X — 卸载插件");
-  console.log("  /skill           — 查看 skills");
+  console.log("  /skills          — 查看 skills");
+  console.log("  /<skill-name>    — 直接激活并执行某个 skill");
   // [RAG 已停用] 避免自动调用阿里云 DashScope Embedding 接口产生费用，零成本方案见 docs/zero-cost-rag.md
   // console.log("  ingest <path>   — 导入文档到知识库");
   // console.log("  /rag            — 查看知识库状态");
@@ -209,7 +219,7 @@ async function main() {
   console.log("  /lint           — 扫描记忆库");
   console.log("  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）");
   console.log("  /context        — context 占用矩阵");
-  console.log("  status          — 当前状态");
+  console.log("  /status          — 当前状态");
   console.log("");
 
   // [RAG 已停用] 原本每次启动都会遍历 docs/*.md 调用 DashScope Embedding API 重新向量化，
