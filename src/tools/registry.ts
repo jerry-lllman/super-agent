@@ -1,5 +1,8 @@
 import { jsonSchema } from "ai";
 import { IMCPClient } from "./mcp-client";
+import { canUseTool, Role } from "../security/roles";
+import { classifyBashCommand } from "../security/bash-classifier";
+import { HookPipeline } from "../security/hooks";
 
 export interface ToolDefinition {
   name: string;
@@ -24,6 +27,8 @@ export class ToolRegistry {
   private waitQueue: Array<() => void> = [];
 
   private discoveredTools = new Set<string>();
+  private currentRole: Role = "owner";
+  private hookPipeline?: HookPipeline;
 
   // 批量注册工具定义；同名工具会被后注册的定义覆盖。
   register(...tools: ToolDefinition[]): void {
@@ -82,6 +87,18 @@ export class ToolRegistry {
     this.mcpClients = [];
   }
 
+  setRole(role: Role): void {
+    this.currentRole = role;
+  }
+
+  getRole(): Role {
+    return this.currentRole;
+  }
+
+  setHookPipeline(pipeline: HookPipeline): void {
+    this.hookPipeline = pipeline;
+  }
+
   // 按名称获取单个工具定义，供调试或精确调用场景使用。
   get(name: string): ToolDefinition | undefined {
     return this.tools.get(name);
@@ -96,6 +113,9 @@ export class ToolRegistry {
   getActiveTools(): ToolDefinition[] {
     return this.getAll().filter((tool) => {
       if (tool.shouldDefer && !this.discoveredTools.has(tool.name)) {
+        return false;
+      }
+      if (!canUseTool(this.currentRole, tool.name)) {
         return false;
       }
       return true;
@@ -188,11 +208,39 @@ export class ToolRegistry {
       const isSafe = tool.isConcurrencySafe === true;
       const registry = this;
 
+      const hookPipeline = registry.hookPipeline;
+      const toolName = tool.name;
+
       result[tool.name] = {
         description: tool.description,
         inputSchema: jsonSchema(tool.parameters as any),
         // 模型实际触发工具时会进入这里，先按并发策略加锁再调用原始 execute。
         execute: async (input: any) => {
+          // Bash 风险检测
+          if (toolName === "bash" && input?.command) {
+            const risk = classifyBashCommand(input.command);
+            if (risk.level === "dangerous") {
+              return `[拒绝执行] 检测到危险操作：${risk.reason}\n命令：${input.command}`;
+            }
+            if (risk.level === "moderate") {
+              console.log(` [安全] ⚠ ${risk.reason}: ${input.command}`);
+            }
+          }
+
+          // Pre Hook
+          if (hookPipeline) {
+            const preResult = await hookPipeline.runPre(toolName, input);
+            if (preResult.action === "block") {
+              return `[Hook 拦截] ${preResult.reason || "操作被阻止"}`;
+            }
+            if (
+              preResult.action === "modify" &&
+              preResult.modifiedInput !== undefined
+            ) {
+              input = preResult.modifiedInput;
+            }
+          }
+
           if (isSafe) {
             await registry.acquireConcurrent();
             if (process.env.DEBUG_TOOLS)
@@ -206,7 +254,21 @@ export class ToolRegistry {
             const raw = await executeFn(input);
             const text =
               typeof raw === "string" ? raw : JSON.stringify(raw, null, 2);
-            return truncateResult(text, maxChars);
+            let output = truncateResult(text, maxChars);
+
+            // Post Hook
+            if (hookPipeline) {
+              const postResult = await hookPipeline.runPost(
+                toolName,
+                input,
+                output,
+              );
+              if (postResult.modifiedOutput !== undefined) {
+                output = String(postResult.modifiedOutput);
+              }
+            }
+
+            return output
           } finally {
             if (isSafe) {
               registry.releaseConcurrent();

@@ -45,6 +45,8 @@ import { PluginDefinition } from "./plugins/types";
 import { ChannelGateway } from "./channels/gateway";
 import { FeishuChannel } from "./channels/feishu";
 import { createChannelCommands } from "./commands/channel";
+import { HookPipeline } from "./security/hooks";
+import { createSecurityCommands } from "./commands/security";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -95,6 +97,32 @@ const availablePlugins = new Map<string, PluginDefinition>([
   ["supabase", supabasePlugin], // 是直接写死在项目里面的，调研一下这个真实的产品怎么做
 ]);
 
+// ── Security: Hook Pipeline ────────────────────────────────
+const hookPipeline = new HookPipeline();
+
+// 示例 Pre Hook: 写文件前记录日志
+hookPipeline.registerPre("audit-log", (toolName, input) => {
+  if (toolName === "write_file" || toolName === "edit_file") {
+    const path = (input as any)?.path || "unknown";
+    console.log(`  [audit] 文件写入操作: ${toolName} → ${path}`);
+  }
+  return { action: "allow" };
+});
+
+// 示例 Post Hook: 给 bash 输出加时间戳
+hookPipeline.registerPost("bash-timestamp", (toolName, _input, output) => {
+  if (toolName === "bash") {
+    const timestamp = new Date().toISOString();
+    return {
+      action: "modify",
+      modifiedOutput: `[${timestamp}]\n${output}`,
+    };
+  }
+  return { action: "allow" };
+});
+
+registry.setHookPipeline(hookPipeline);
+
 // ── Prompt Builder  ────────────────────────────────
 // 根据 KV Cache 的工作原理——prompt 进行排列
 const builder = new PromptBuilder()
@@ -107,7 +135,7 @@ const builder = new PromptBuilder()
   .pipe("skills", () => skillLoader.buildPromptSection(activeSkills))
   .pipe("sessionContext", sessionContext());
 
-// ── Plugins ────────────────────────────────
+// ── Channel Gateway ────────────────────────────────
 const gateway = new ChannelGateway({
   model,
   registry,
@@ -131,6 +159,7 @@ const dispath = createDispatcher([
   ...createSkillCommands(skillLoader, activeSkills),
   ...createPluginCommands(pluginManager, availablePlugins),
   ...createChannelCommands(gateway),
+  ...createSecurityCommands(registry, hookPipeline),
 ]);
 
 function makePromptCtx(): PromptContext {
@@ -230,8 +259,10 @@ async function main() {
     });
   }
 
-  console.log('Super Agent v0.16 — Channel (type "exit" to quit)');
+  console.log('Super Agent v0.17 — Permissions & Hooks (type "exit" to quit)');
   console.log("快捷命令：");
+  console.log("  /role [角色]      — 查看/切换角色 (owner|collaborator|guest)");
+  console.log("  /hooks            — 查看 Hook 管线");
   console.log("  /channel         — 查看通道状态");
   console.log("  /plugin          — 查看插件状态");
   console.log("  /skills          — 查看 skills");
