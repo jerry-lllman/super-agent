@@ -42,6 +42,9 @@ import { createPluginCommands } from "./commands/plugin";
 import { PluginManager } from "./plugins/manager";
 import { supabasePlugin } from "./plugins/supabase-plugin";
 import { PluginDefinition } from "./plugins/types";
+import { ChannelGateway } from "./channels/gateway";
+import { FeishuChannel } from "./channels/feishu";
+import { createChannelCommands } from "./commands/channel";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -92,6 +95,33 @@ const availablePlugins = new Map<string, PluginDefinition>([
   ["supabase", supabasePlugin], // 是直接写死在项目里面的，调研一下这个真实的产品怎么做
 ]);
 
+// ── Prompt Builder  ────────────────────────────────
+// 根据 KV Cache 的工作原理——prompt 进行排列
+const builder = new PromptBuilder()
+  .pipe("coreRules", coreRules())
+  .pipe("toolGuide", toolGuide())
+  .pipe("deferredTools", deferredTools())
+  .pipe("memoryContent", memoryContext(memoryStore))
+  // .pipe("ragContext", ragContext(vectorStore)) // [RAG 已停用] 不再向 System Prompt 注入知识库提示
+  // skills 放在 memory 之后、session 之前：激活状态变化频率介于两者之间
+  .pipe("skills", () => skillLoader.buildPromptSection(activeSkills))
+  .pipe("sessionContext", sessionContext());
+
+// ── Plugins ────────────────────────────────
+const gateway = new ChannelGateway({
+  model,
+  registry,
+  buildSystem: () => builder.build(makePromptCtx()),
+});
+
+if (process.env.FEISHU_APP_ID && process.env.FEISHU_APP_SECRET) {
+  const feishuChannel = new FeishuChannel({
+    appId: process.env.FEISHU_APP_ID,
+    appSecret: process.env.FEISHU_APP_SECRET,
+  });
+  gateway.register(feishuChannel);
+}
+
 // ── Commands ────────────────────────────────
 const dispath = createDispatcher([
   ...contextCommands,
@@ -100,7 +130,17 @@ const dispath = createDispatcher([
   ...dreamCommands,
   ...createSkillCommands(skillLoader, activeSkills),
   ...createPluginCommands(pluginManager, availablePlugins),
+  ...createChannelCommands(gateway),
 ]);
+
+function makePromptCtx(): PromptContext {
+  return {
+    toolCount: registry.getActiveTools().length,
+    deferredToolSummary: registry.getDeferredToolSummary(),
+    sessionMessageCount: 0,
+    sessionId: "default",
+  };
+}
 
 // 启动 Agent：注册工具、构造系统提示、初始化命令行交互循环。
 async function main() {
@@ -118,36 +158,20 @@ async function main() {
     }
   }
 
+  // 启动 Channel
+  console.log("  启动 Channel...");
+  await gateway.startAll();
+
   const store = new SessionStore();
   let messages: ModelMessage[] = [];
   // 每条消息的产生时间（下标 -> 毫秒时间戳），供 TTL 修剪使用
   const timestamps = new Map<number, number>();
   const tracker = new UsageTracker(".usage/today.jsonl");
 
-  // 根据 KV Cache 的工作原理——prompt 进行排列
-  const builder = new PromptBuilder()
-    .pipe("coreRules", coreRules())
-    .pipe("toolGuide", toolGuide())
-    .pipe("deferredTools", deferredTools())
-    .pipe("memoryContent", memoryContext(memoryStore))
-    // .pipe("ragContext", ragContext(vectorStore)) // [RAG 已停用] 不再向 System Prompt 注入知识库提示
-    // skills 放在 memory 之后、session 之前：激活状态变化频率介于两者之间
-    .pipe("skills", () => skillLoader.buildPromptSection(activeSkills))
-    .pipe("sessionContext", sessionContext());
-
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
   });
-
-  function makePromptCtx(): PromptContext {
-    return {
-      toolCount: registry.getActiveTools().length,
-      deferredToolSummary: registry.getDeferredToolSummary(),
-      sessionMessageCount: messages.length,
-      sessionId: "default",
-    };
-  }
 
   // 递归读取用户输入；每轮把新消息交给 agentLoop 处理后继续等待下一句。
   function ask() {
@@ -155,6 +179,7 @@ async function main() {
       const trimmed = input.trim();
       if (!trimmed || trimmed === "exit") {
         console.log("Bye!");
+        await gateway.stopAll()
         await registry.closeAllMCP();
         await pluginManager.unloadAll();
         rl.close();
@@ -205,21 +230,19 @@ async function main() {
     });
   }
 
-  console.log('Super Agent v0.15 — Plugins (type "exit" to quit)');
+  console.log('Super Agent v0.16 — Channel (type "exit" to quit)');
   console.log("快捷命令：");
+  console.log("  /channel         — 查看通道状态");
   console.log("  /plugin          — 查看插件状态");
-  console.log("  /plugin load X   — 加载插件");
-  console.log("  /plugin unload X — 卸载插件");
   console.log("  /skills          — 查看 skills");
-  console.log("  /<skill-name>    — 直接激活并执行某个 skill");
-  // [RAG 已停用] 避免自动调用阿里云 DashScope Embedding 接口产生费用，零成本方案见 docs/zero-cost-rag.md
-  // console.log("  ingest <path>   — 导入文档到知识库");
-  // console.log("  /rag            — 查看知识库状态");
   console.log("  /memory         — 查看记忆（带 ⚠️ 标记）");
   console.log("  /lint           — 扫描记忆库");
   console.log("  /dream          — 记忆整理（lint → 清理 → 合并 → 报告）");
   console.log("  /context        — context 占用矩阵");
   console.log("  /status          — 当前状态");
+  // [RAG 已停用] 避免自动调用阿里云 DashScope Embedding 接口产生费用，零成本方案见 docs/zero-cost-rag.md
+  // console.log("  ingest <path>   — 导入文档到知识库");
+  // console.log("  /rag            — 查看知识库状态");
   console.log("");
 
   // [RAG 已停用] 原本每次启动都会遍历 docs/*.md 调用 DashScope Embedding API 重新向量化，
