@@ -268,7 +268,7 @@ export class ToolRegistry {
               }
             }
 
-            return output
+            return output;
           } finally {
             if (isSafe) {
               registry.releaseConcurrent();

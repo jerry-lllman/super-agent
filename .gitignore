@@ -15,6 +15,9 @@ yarn-error.log*
 # 用量日志
 /.usage
 
+# 定时任务运行时数据
+/.cron
+
 # 记忆系统运行时数据
 /.memory*
 

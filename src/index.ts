@@ -47,6 +47,9 @@ import { FeishuChannel } from "./channels/feishu";
 import { createChannelCommands } from "./commands/channel";
 import { HookPipeline } from "./security/hooks";
 import { createSecurityCommands } from "./commands/security";
+import { CronService } from "./cron/service";
+import { createCronTool } from "./tools/cron-tools";
+import { createCronCommands } from "./commands/cron";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -123,6 +126,10 @@ hookPipeline.registerPost("bash-timestamp", (toolName, _input, output) => {
 
 registry.setHookPipeline(hookPipeline);
 
+// ── Cron Service ────────────────────────────────
+const cronService = new CronService(".");
+registry.register(createCronTool(cronService));
+
 // ── Prompt Builder  ────────────────────────────────
 // 根据 KV Cache 的工作原理——prompt 进行排列
 const builder = new PromptBuilder()
@@ -160,6 +167,7 @@ const dispath = createDispatcher([
   ...createPluginCommands(pluginManager, availablePlugins),
   ...createChannelCommands(gateway),
   ...createSecurityCommands(registry, hookPipeline),
+  ...createCronCommands(cronService)
 ]);
 
 function makePromptCtx(): PromptContext {
@@ -191,6 +199,33 @@ async function main() {
   console.log("  启动 Channel...");
   await gateway.startAll();
 
+  cronService.load();
+  cronService.setExecutor({
+    runAgentPrompt: async (prompt, timeout) => {
+      const cronMessages: ModelMessage[] = [{ role: "user", content: prompt }];
+      const system = builder.build(makePromptCtx());
+      await agentLoop(model, registry, cronMessages, system);
+      const lastMsg = cronMessages[cronMessages.length - 1];
+      if (!lastMsg) return "(无输出)";
+      if (typeof lastMsg.content === "string") return lastMsg.content;
+      if (Array.isArray(lastMsg.content)) {
+        return (
+          lastMsg.content
+            .filter((p: any) => p.type === "text")
+            .map((p: any) => p.text)
+            .join("") || "(无输出)"
+        );
+      }
+      return String(lastMsg.content);
+    },
+    notify: (message) => {
+      console.log(`\n${message}`);
+    },
+  });
+  cronService.start();
+  const cronJobs = cronService.list();
+  console.log(`  Cron: ${cronJobs.length} 个任务已加载`);
+
   const store = new SessionStore();
   let messages: ModelMessage[] = [];
   // 每条消息的产生时间（下标 -> 毫秒时间戳），供 TTL 修剪使用
@@ -208,6 +243,7 @@ async function main() {
       const trimmed = input.trim();
       if (!trimmed || trimmed === "exit") {
         console.log("Bye!");
+        cronService.stop()
         await gateway.stopAll()
         await registry.closeAllMCP();
         await pluginManager.unloadAll();
