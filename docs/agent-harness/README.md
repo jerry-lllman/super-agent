@@ -11,6 +11,7 @@
 | [tool-upgrades.md](./tool-upgrades.md) | 工具改造规范 | `read_file` / `grep` / `glob` / `bash` / `write_file` / `edit_file` 从演示版升级到生产级 Agentic Search 的具体方案 |
 | [dependency-cleanup.md](./dependency-cleanup.md) | 依赖治理指南 | `package.json` 依赖逐项盘点、`better-sqlite3` / `sqlite-vec` / `fast-glob` 卸载与防编译报错处理 |
 | [architecture-best-practices.md](./architecture-best-practices.md) | 架构与工程规范 | LLM 与 RAG 配置解耦、零静默计费、工具结果落盘（Spill）、上下文压缩接入与高危命令护栏 |
+| [pluginization.md](./pluginization.md) | 插件化方案 | Tool 与 Cron Handler 的插件注册、生命周期、动态发现、版本与权限边界 |
 | [../zero-cost-rag.md](../zero-cost-rag.md) | 专题方案 | 当确实需要私有文档/PDF 语义检索时的 4 种零成本 RAG 实现（Ollama / 本地 ONNX / FTS5 / Agentic Search） |
 
 ---
@@ -42,3 +43,6 @@
    - `bash` 改异步 `spawn` + 尾部截断；`write_file` 自动建目录
    - 接上已有的 `src/context/compressor.ts` 上下文压缩与大结果落盘（Spill）
    - 拆分 `LLM_PROVIDER` 与 `RAG_PROVIDER` 工厂配置，并加上工作区路径/危险命令护栏
+
+> 插件化（Tool + Cron Handler）是横跨阶段二、三的工程能力：先把注册、生命周期和回滚做对，再考虑动态发现与版本约束，详见 [pluginization.md](./pluginization.md)。
+
