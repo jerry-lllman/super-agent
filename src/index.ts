@@ -50,6 +50,10 @@ import { createSecurityCommands } from "./commands/security";
 import { CronService } from "./cron/service";
 import { createCronTool } from "./tools/cron-tools";
 import { createCronCommands } from "./commands/cron";
+import { SubAgentRegistry } from "./agents/registry";
+import { SpawnContext } from "./agents/spawn";
+import { createSpawnTool } from "./tools/spawn-tools";
+import { createAgentCommands } from "./commands/agent";
 
 // LLM_PROVIDER=qwen 时直连阿里百炼（DashScope 兼容模式），否则使用 DeepSeek
 const USE_QWEN = process.env.LLM_PROVIDER === "qwen";
@@ -130,6 +134,23 @@ registry.setHookPipeline(hookPipeline);
 const cronService = new CronService(".");
 registry.register(createCronTool(cronService));
 
+// ── Sub-Agent ────────────────────────────────
+const agentRegistry = new SubAgentRegistry({
+  maxSpawnDepth: 1,
+  maxConcurrent: 3,
+});
+function getSpawnCtx(): SpawnContext {
+  return {
+    model,
+    registry,
+    agentRegistry,
+    buildSystem: () => builder.build(makePromptCtx()),
+    currentDepth: 0,
+  };
+}
+
+registry.register(createSpawnTool(agentRegistry, getSpawnCtx));
+
 // ── Prompt Builder  ────────────────────────────────
 // 根据 KV Cache 的工作原理——prompt 进行排列
 const builder = new PromptBuilder()
@@ -167,7 +188,8 @@ const dispath = createDispatcher([
   ...createPluginCommands(pluginManager, availablePlugins),
   ...createChannelCommands(gateway),
   ...createSecurityCommands(registry, hookPipeline),
-  ...createCronCommands(cronService)
+  ...createCronCommands(cronService),
+  ...createAgentCommands(agentRegistry)
 ]);
 
 function makePromptCtx(): PromptContext {
