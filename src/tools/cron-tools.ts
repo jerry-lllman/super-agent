@@ -6,6 +6,8 @@ export function createCronTool(cronService: CronService): ToolDefinition {
   return {
     name: "cron_manage",
     description: "管理定时任务。支持创建、删除、查看、立即执行定时任务。",
+    shouldDefer: true,
+    searchHint: "定时任务 定时 调度 cron schedule 创建 删除 启用 禁用 查看 日志",
     parameters: {
       type: "object",
       properties: {

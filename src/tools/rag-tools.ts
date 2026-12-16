@@ -14,6 +14,8 @@ export function createRagTools(
     name: "rag_ingest",
     description:
       "将文档导入知识库。path 为文件路径，内容会被分快、向量化后存储。",
+    shouldDefer: true,
+    searchHint: "知识库 导入文档 rag ingest 向量化 分块",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "文档路径" } },
@@ -43,6 +45,8 @@ export function createRagTools(
   const ragSearchTool: ToolDefinition = {
     name: "rag_search",
     description: "从知识库中搜索相关信息。返回最相关的文档片段。",
+    shouldDefer: true,
+    searchHint: "知识库 搜索 检索 rag search 文档片段",
     parameters: {
       type: "object",
       properties: {
