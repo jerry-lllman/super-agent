@@ -1,5 +1,8 @@
 .env
 
+# 本地配置（个人开关，密钥放 .env）
+/super-agent.config.json
+
 /node_modules
 /dist
 /build

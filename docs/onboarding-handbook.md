@@ -8,7 +8,7 @@
 ## 0. 全景图
 
 ```
-index.ts (REPL 外层循环:一次用户输入一轮)
+main.ts (REPL 外层循环:一次用户输入一轮)
   ├─ ToolRegistry      工具管理:活跃/延迟、并发锁、结果截断、MCP
   ├─ PromptBuilder     系统提示:按 KV Cache 顺序拼接
   ├─ applyDefense      三层防线:每轮开始前处理历史里的工具结果
@@ -17,7 +17,7 @@ index.ts (REPL 外层循环:一次用户输入一轮)
 ```
 
 两个循环不要混淆:
-- **REPL(外层)**:Read → Eval → Print → Loop,即读输入、处理、输出、再读。在 `src/index.ts`。
+- **REPL(外层)**:Read → Eval → Print → Loop,即读输入、处理、输出、再读。在 `src/main.ts`。
 - **agentLoop(内层)**:一次用户输入内,模型反复"思考→调工具→再思考"。在 `src/agent/loop.ts`。
 
 ---
@@ -108,7 +108,7 @@ while (step < MAX_STEPS) {
 - `shouldDefer: true` 的工具不进模型的工具列表,系统提示里只留一行摘要(名称 + 搜索提示)。
 - 模型调用 `tool_search` → `searchTools` 把工具加入 `discoveredTools` → 下一步 `toAISDKFormat()` 重新生成列表,工具才可用。
 - MCP 工具默认延迟(一次可能带来几十个工具)。
-- `tool_search` 自己不能延迟,否则模型永远找不到它(`index.ts` 里定义,因为要引用 `registry`)。
+- `tool_search` 自己不能延迟,否则模型永远找不到它(`tools/tool-search.ts` 定义,`main.ts` 里注册,因为要引用 `registry`)。
 - 代价:多一步往返,**同一步里无法使用刚发现的工具**。
 
 **Q1:为什么要延迟工具?**

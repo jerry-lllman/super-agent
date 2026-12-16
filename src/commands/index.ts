@@ -25,7 +25,7 @@ export interface CommandContext {
   // Skills：/context 统计与 /status 展示用
   skillLoader: SkillLoader;
   activeSkills: Set<string>;
-  // RAG 入口已默认停用（见 src/index.ts），因此改为可选字段
+  // RAG 默认关闭，由 super-agent.config.json 的 rag.enabled 控制，因此改为可选字段
   vectorStore?: SqliteVectorStore;
   // [key: string]: any;
 }

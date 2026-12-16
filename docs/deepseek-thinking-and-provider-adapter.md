@@ -354,7 +354,7 @@ OpenCode 直接复用 [models.dev](https://models.dev) 这个开源数据库；C
 
 ## 8. 当前项目状态
 
-- ✅ Provider 已切换到 `@ai-sdk/deepseek`（[src/index.ts](../src/index.ts)）
+- ✅ Provider 已切换到 `@ai-sdk/deepseek`（[src/main.ts](../src/main.ts)）
 - ✅ `streamText` 调用中通过 `providerOptions.deepseek.thinking = { type: "disabled" }` 关闭 thinking（[src/agent-loop.ts](../src/agent-loop.ts)）
 - ✅ 删除了原先的 fetch 拦截 hack
 - 🔜 后续如需更强推理能力，可考虑加入 Planner / Executor 分层（一次性 plan + agent loop 执行）

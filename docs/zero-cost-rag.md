@@ -1,8 +1,8 @@
 # 零成本使用 RAG 指南
 
-> 本项目原本在 `src/index.ts` 启动时会自动扫描 `docs/*.md` 并调用阿里云 DashScope Embedding API（`text-embedding-v3`，收费）。为了避免开发调试时持续产生费用，入口处的 RAG 初始化、命令注册和自动导入已全部注释停用，`src/rag/` 核心代码完整保留。
+> 本项目 RAG 已改为配置驱动：`super-agent.config.json` 的 `rag.enabled` 默认为 `false`，`rag.autoIngest` 默认为 `false`，避免启动时静默调用阿里云 DashScope Embedding API（`text-embedding-v3`，收费）。`src/rag/` 核心代码完整保留，入口初始化在 `src/main.ts`。
 >
-> 本文说明如何在**不花钱**的前提下重新启用本项目的 RAG 能力，或选择更适合 Agent Harness 的零成本替代方案。
+> 本文说明如何在**不花钱**的前提下启用本项目的 RAG 能力，或选择更适合 Agent Harness 的零成本替代方案。
 
 ---
 
@@ -81,15 +81,28 @@ export function createOllamaEmbedder(
    rm -f knowledge.db
    ```
 
-### 第 4 步：在 `src/index.ts` 取消注释并替换 `embedFn`
+### 第 4 步：在配置中启用 RAG 并替换 `embedFn`
 
-搜索 `src/index.ts` 中带 `[RAG 已停用]` 的注释块取消注释，并将 `embedFn` 替换为：
+在 `super-agent.config.json` 中开启 RAG（默认关闭）：
+
+```json
+{
+  "rag": {
+    "enabled": true,
+    "docsDir": "docs",
+    "embeddingApiKey": "${DASHSCOPE_API_KEY}",
+    "autoIngest": false
+  }
+}
+```
+
+`src/main.ts` 默认使用 DashScope Embedder；若按本指南改用本地 Embedder，将其中的 `embedFn = createDashScopeEmbedder(config.rag.embeddingApiKey);` 替换为：
 
 ```ts
-const vectorStore = new SqliteVectorStore("knowledge.db");
-const embedFn = createOllamaEmbedder("bge-m3");
-registry.register(...createRagTools(vectorStore, embedFn));
+embedFn = createOllamaEmbedder("bge-m3");
 ```
+
+并移除对 `rag.embeddingApiKey` 的必填校验。
 
 ---
 
@@ -159,8 +172,8 @@ export function createLocalOnnxEmbedder(
 
 ## 六、恢复自动导入时的一个小优化建议
 
-原 `src/index.ts` 启动时每次都会全量遍历 `docs/*.md` 重新切片和计算向量。哪怕切到了本地零成本模型，文档多了也会拖慢启动速度，恢复时建议二选一：
+原入口在启动时会每次全量遍历 `docs/*.md` 重新切片和计算向量。现在默认不自动导入，只有配置 `rag.autoIngest: true` 才会导入 `rag.docsDir` 下的 Markdown，避免隐式计费。哪怕切到了本地零成本模型，文档多了也会拖慢启动速度，建议二选一：
 
-1. **按需手动导入**：保持自动导入注释状态，只在需要时用 `ingest <path>` 命令导入；
+1. **按需手动导入**：保持 `rag.autoIngest: false`，只在需要时用 `ingest <path>` 命令导入；
 2. **增量检查**：在 `chunks` 表中记录文件修改时间（`mtimeMs`）或内容哈希，只对新增/改动过的文件重新计算 Embedding。
 

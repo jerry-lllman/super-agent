@@ -8,24 +8,16 @@
 
 ### 问题背景
 
-当前 `package.json` 支持多套启动命令：
-- `pnpm start`：默认 DeepSeek（`SUPER_AI_API_BASE_URL` + `SUPER_AI_API_KEY`）
-- `pnpm start:gateway`：走本机网关（免 Key）
-- `pnpm start:qwen`：走阿里百炼 Qwen 对话模型（`LLM_PROVIDER=qwen`，使用 `DASHSCOPE_API_KEY`）
+当前 `package.json` 支持：
+- `pnpm start`：按 `super-agent.config.json` 的 `model.provider` 选择 DashScope / DeepSeek / OpenAI / custom，默认 DashScope 的 `qwen-plus-latest`；baseURL 随 provider 自动取官方地址，密钥通过 `${ENV}` 从 `.env` 注入
+- `pnpm start:gateway`：当配置里的 `model.baseURL` 写成 `${SUPER_AI_API_BASE_URL}` 时，通过 `.env` 指向本机网关
 
 容易踩的坑是把 `DASHSCOPE_API_KEY` 同时作为「Qwen 对话凭据」和「开启阿里云 Embedding」的隐式开关。
 
 ### 最佳实践
 
-1. **环境变量彻底分离**：
-   ```bash
-   # 主对话模型 Provider（各路由只校验自身所需 Key）
-   LLM_PROVIDER=deepseek      # deepseek | qwen | gateway
-
-   # 可选 RAG Provider（默认关闭，显式开启才初始化）
-   RAG_PROVIDER=off           # off | ollama | onnx | fts | dashscope
-   ```
-2. **Provider 工厂化**：把 `src/index.ts` 中的条件分支抽离为 `createLLM(env)` 与 `createRagRuntime(env)` 两个纯工厂函数，避免入口文件随着模型增多堆满 `if / else`。
+1. **模型与 RAG 配置分离**：模型 provider 放在 `super-agent.config.json` 的 `model`，RAG 由 `rag.enabled` 显式开关（默认关闭），密钥统一用 `${ENV}` 引用 `.env`，不要用同一个 API Key 隐式开启另一项能力。
+2. **Provider 工厂化**：`src/main.ts` 的 `createModel()` 已按 `model.provider` 分发；后续增加 provider 时保持工厂函数独立，避免入口文件堆满 `if / else`。
 3. **向量库按模型隔离**：如果支持切换不同 Embedding 模型，应按模型名区分库文件（如 `knowledge.ollama-bge-m3.db`），避免不同维度或向量空间的切片混入同一张表。
 
 ---
@@ -47,7 +39,7 @@
 
 ### 2. 接入已实现的上下文压缩模块
 
-项目中已有 `src/context/compressor.ts`（含 Layer 1 `microcompact`——清理较早轮次的大体积工具输出，仅保留最近 3 次工具结果，及摘要压缩逻辑），但目前尚未在 `src/agent/loop.ts` 或 `src/index.ts` 中调用。
+项目中已有 `src/context/compressor.ts`（含 Layer 1 `microcompact`——清理较早轮次的大体积工具输出，仅保留最近 3 次工具结果，及摘要压缩逻辑），但目前尚未在 `src/agent/loop.ts` 或 `src/main.ts` 中调用。
 
 **建议接入时机**：
 - 在 `agentLoop` 每轮调用 `streamText` 前，结合 `src/context/defense.ts` 的 `estimateMessageTokens` 检查 token 占用；

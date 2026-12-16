@@ -8,7 +8,11 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "start:gateway": "cross-env SUPER_AI_API_BASE_URL=http://127.0.0.1:30001/brconnector SUPER_AI_API_KEY=sk-none tsx src/index.ts",
-    "start:qwen": "cross-env LLM_PROVIDER=qwen tsx src/index.ts"
+    "init": "tsx src/index.ts init",
+    "continue": "tsx src/index.ts --continue"
+  },
+  "bin": {
+    "super-agent": "bin/super-agent.mjs"
   },
   "keywords": [],
   "author": "",
@@ -25,7 +29,8 @@
     "dotenv": "^17.4.2",
     "fast-glob": "^3.3.3",
     "sqlite-vec": "^0.1.9",
-    "turndown": "^7.2.4"
+    "turndown": "^7.2.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^25.6.0",
