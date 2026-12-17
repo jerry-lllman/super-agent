@@ -57,6 +57,7 @@ import { SubAgentRegistry } from "./agents/registry";
 import { SpawnContext } from "./agents/spawn";
 import { createSpawnTool } from "./tools/spawn-tools";
 import { createAgentCommands } from "./commands/agent";
+import { LocalTraceRecorder } from "./trace/recorder";
 
 // ── 加载配置 ────────────────────────────────
 const config = loadConfig();
@@ -73,7 +74,7 @@ function createModel(cfg: SuperAgentConfig["model"]) {
   if (!cfg.apiKey) {
     throw new Error(
       `模型 ${cfg.provider}/${cfg.name} 缺少 apiKey，请运行 pnpm run init 生成配置，` +
-        "或在 super-agent.config.json 中设置 apiKey",
+      "或在 super-agent.config.json 中设置 apiKey",
     );
   }
   if (!cfg.name) {
@@ -400,7 +401,21 @@ export async function startAgent() {
 
       const currentSystem = builder.build(makePromptCtx());
       const beforeLen = messages.length;
-      await agentLoop(model, registry, messages, currentSystem, tracker);
+      const trace = await LocalTraceRecorder.start({
+        sessionId: config.session.id,
+        model: model?.modelId || config.model.name,
+      });
+
+      try {
+        await agentLoop(model, registry, messages, currentSystem, tracker, undefined, undefined, undefined, trace);
+        await trace.finish('completed');
+        console.log(`  [Trace] ${trace.filePath}`);
+      } catch (error) {
+        await trace.finish('failed', error);
+        console.error(`  [Agent] ${error instanceof Error ? error.message : String(error)}`);
+        ask();
+        return;
+      }
 
       const newMessages = messages.slice(beforeLen);
       const now = Date.now();

@@ -26,3 +26,5 @@ yarn-error.log*
 
 # RAG 本地向量库
 /knowledge.db
+
+.traces/

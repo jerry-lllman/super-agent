@@ -142,3 +142,29 @@ export class LocalTraceRecorder {
     }
   }
 }
+
+
+export async function inspectTrace(filePath: string): Promise<string> {
+  const content = await fsPromise.readFile(filePath, 'utf8');
+  const events = content.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const started = events.find(event => event.type === 'trace_started');
+  const finished = [...events].reverse().find(event => event.type === 'trace_finished');
+  const lines = [`Trace ${started?.traceId ?? filePath}`];
+
+  for (const event of events) {
+    if (event.type === 'step_started') {
+      lines.push(`  Step ${event.step}: context ${event.context.messages.length} messages`);
+    }
+    if (event.type === 'step_completed') {
+      const toolCalls = event.output.messages
+        .flatMap((message: any) => Array.isArray(message.content) ? message.content : [])
+        .filter((part: any) => part.type === 'tool-call')
+        .map((part: any) => part.toolName);
+      const tools = toolCalls.length > 0 ? ` · tools: ${toolCalls.join(', ')}` : '';
+      lines.push(`    completed in ${event.durationMs}ms · ${event.usage.inputTokens + event.usage.outputTokens} tokens${tools}`);
+    }
+  }
+
+  lines.push(`  Status: ${finished?.status ?? 'incomplete'}`);
+  return lines.join('\n');
+}

@@ -123,6 +123,8 @@ export async function agentLoop(
         stepUsage = await result.usage;
         break;
       } catch (error) {
+        await trace?.recordAttemptError(step, attempt, error)
+
         if (attempt > MAX_RETRIES || !isRetryable(error as Error)) throw error;
         const delay = calculateDelay(attempt);
         console.log(
@@ -145,6 +147,14 @@ export async function agentLoop(
     messages.push(...responseMessages);
 
     const norm = normalizeUsage(stepUsage);
+
+    await trace?.recordStepCompleted({
+      step,
+      text: fullText,
+      outputMessages: stepResponse!.messages,
+      usage: norm,
+    });
+
     const stepRecord = tracker?.record(model?.modelId ?? "unknown", norm);
     totalTokens +=
       norm.inputTokens +
