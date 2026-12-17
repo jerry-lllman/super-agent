@@ -9,6 +9,7 @@ import {
 import { isRetryable, calculateDelay, sleep } from "./retry";
 import { cyan, gray, green, red, fmtInput, fmtResult, isFailure } from "../utils/log";
 import { normalizeUsage, UsageTracker } from "../usage/tracker";
+import { LocalTraceRecorder } from "../trace/recorder";
 
 const MAX_STEPS = 100;
 const MAX_RETRIES = 3;
@@ -21,6 +22,10 @@ export async function agentLoop(
   messages: ModelMessage[],
   system: string,
   tracker?: UsageTracker,
+  tag?: string,
+  maxSteps?: number,
+  signal?: AbortSignal,
+  trace?: LocalTraceRecorder
 ) {
   let step = 0;
   let totalTokens = 0;
@@ -29,6 +34,8 @@ export async function agentLoop(
   while (step < MAX_STEPS) {
     step++;
     console.log(gray(`\n── Step ${step} ──`));
+
+    await trace?.recordStepStarted({ step, system, messages });
 
     let hasToolCall = false;
     let fullText = "";
